@@ -25,7 +25,8 @@ export type NavIcon =
   | "payables"
   | "finance"
   | "analytics"
-  | "maggie";
+  | "maggie"
+  | "erp";
 
 export type NavSection = {
   label: string;
@@ -77,7 +78,10 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     label: "Administración",
-    links: [{ href: "/telegram", label: "Vinculación de Maggie", icon: "maggie" }],
+    links: [
+      { href: "/telegram", label: "Vinculación de Maggie", icon: "maggie" },
+      { href: "/contpaqi", label: "CONTPAQi", icon: "erp" },
+    ],
   },
 ];
 

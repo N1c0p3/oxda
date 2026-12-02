@@ -8,6 +8,7 @@ import {
   Boxes,
   BrainCircuit,
   Calculator,
+  DatabaseZap,
   ChartNoAxesCombined,
   CircleDollarSign,
   CreditCard,
@@ -43,6 +44,7 @@ const ICONS: Record<NavIcon, ComponentType<{ className?: string; size?: number; 
   finance: ChartNoAxesCombined,
   analytics: BrainCircuit,
   maggie: MaggieLogo,
+  erp: DatabaseZap,
 };
 
 export default function Nav() {

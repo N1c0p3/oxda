@@ -3,11 +3,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { COOKIE_SESION, leerSesion } from "@/lib/auth/sesion";
 import { canAccessPath, getProfile, type AppProfile, type ProfileId } from "@/lib/profiles";
 
-const RUTAS_PUBLICAS = ["/login", "/api/auth/login", "/api/auth/logout", "/api/telegram/webhook"];
+// El webhook de Telegram y el programa puente de CONTPAQi validan su propio secreto.
+const RUTAS_PUBLICAS = ["/login", "/api/auth/login", "/api/auth/logout", "/api/telegram/webhook", "/api/contpaqi/agente"];
 
 // Cada escritura exige acceso a la pantalla que la hace. Lo que no esté aquí se rechaza.
 const ESCRITURAS: Array<{ prefijo: string; pantallas: string[] }> = [
   { prefijo: "/api/v1/comisiones", pantallas: ["/cuentas-por-pagar", "/logistica/prediccion"] },
+  { prefijo: "/api/v1/contpaqi", pantallas: ["/contpaqi"] },
   { prefijo: "/api/v1/crm", pantallas: ["/crm", "/pipeline"] },
   { prefijo: "/api/v1/inventarios/reporte", pantallas: ["/inventarios/reporte"] },
   { prefijo: "/api/v1/inventarios/movimientos", pantallas: ["/inventarios"] },

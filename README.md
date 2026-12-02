@@ -11,6 +11,15 @@ de `public/data` según el perfil, y requiere `AUTH_SECRET` en `.env.local` y en
 `node scripts/crear_accesos.mjs --restablecer juan` genera otra contraseña. Las
 contraseñas nuevas se guardan en `.env.accesos`, que Git ignora.
 
+## Conexión con CONTPAQi
+
+`contpaqi-agente/` es un programa para Windows que se instala en el equipo de CONTPAQi,
+lee SQL Server con un usuario de solo lectura y envía los cambios a
+`/api/contpaqi/agente` cada 15 minutos. Requiere la migración
+`database/migrations/022_contpaqi.sql` y `CONTPAQI_SYNC_TOKEN` en Vercel. Dirección
+decide qué tablas copiar en `/contpaqi`. Instalación en
+[contpaqi-agente/LEEME.md](contpaqi-agente/LEEME.md).
+
 ## Maggie, la asistente de IA
 
 Maggie (@MaggieOxdaBot) permite consultar y modificar el sistema desde Telegram,

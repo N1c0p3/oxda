@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { COOKIE_SESION, crearSesion, DURACION_SESION_SEGUNDOS } from "@/lib/auth/sesion";
+import { validarRespaldo } from "@/lib/auth/respaldo";
 import { correoDeUsuario } from "@/lib/auth/usuarios";
 import { getProfile, type ProfileId } from "@/lib/profiles";
 
@@ -30,15 +31,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Demasiados intentos. Espera unos minutos." }, { status: 429 });
   }
 
+  // Si Supabase no responde (caído, bloqueado o sin red), se aceptan las contraseñas de
+  // respaldo. Con Supabase activo solo valen las normales.
+  const supabaseNoDisponible = Boolean(error) && (!error?.status || error.status === 402 || error.status >= 500);
+  const perfilRespaldo = supabaseNoDisponible ? validarRespaldo(payload.usuario, payload.password) : null;
+
   // El perfil vive en app_metadata, que solo se escribe con la clave de servicio.
   // Quien se registre por su cuenta en Supabase no tiene perfil y no entra.
-  const perfil = getProfile((data.user?.app_metadata?.perfil ?? null) as ProfileId | null);
-  if (error || !perfil) {
+  const perfil = perfilRespaldo
+    ? getProfile(perfilRespaldo)
+    : getProfile((data.user?.app_metadata?.perfil ?? null) as ProfileId | null);
+  if ((error && !perfilRespaldo) || !perfil) {
     return NextResponse.json({ error: CREDENCIALES_INVALIDAS }, { status: 401 });
   }
 
   const respuesta = NextResponse.json({ ok: true });
-  respuesta.cookies.set(COOKIE_SESION, crearSesion(perfil.id), {
+  respuesta.cookies.set(COOKIE_SESION, crearSesion(perfil.id, Boolean(perfilRespaldo)), {
     httpOnly: true,
     sameSite: "lax",
     secure: request.nextUrl.protocol === "https:",

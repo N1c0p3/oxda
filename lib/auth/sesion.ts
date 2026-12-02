@@ -3,17 +3,18 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export const COOKIE_SESION = "oxda_sesion";
 export const DURACION_SESION_SEGUNDOS = 12 * 60 * 60;
 
-export type Sesion = { perfil: string; exp: number };
+/** `respaldo`: la sesión se abrió con una contraseña de emergencia porque Supabase no respondía. */
+export type Sesion = { perfil: string; exp: number; respaldo?: boolean };
 
 function firmar(datos: string, secreto: string) {
   return createHmac("sha256", secreto).update(datos).digest("base64url");
 }
 
-export function crearSesion(perfil: string) {
+export function crearSesion(perfil: string, respaldo = false) {
   const secreto = process.env.AUTH_SECRET;
   if (!secreto) throw new Error("Falta AUTH_SECRET");
   const exp = Math.floor(Date.now() / 1000) + DURACION_SESION_SEGUNDOS;
-  const datos = Buffer.from(JSON.stringify({ perfil, exp })).toString("base64url");
+  const datos = Buffer.from(JSON.stringify(respaldo ? { perfil, exp, respaldo } : { perfil, exp })).toString("base64url");
   return `${datos}.${firmar(datos, secreto)}`;
 }
 

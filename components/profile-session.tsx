@@ -8,6 +8,7 @@ import { canAccessPath, getProfile, type AppProfile, type ProfileId } from "@/li
 type ProfileContextValue = {
   profile: AppProfile;
   cerrarSesion: () => Promise<void>;
+  respaldo: boolean;
 };
 
 const ProfileContext = createContext<ProfileContextValue | null>(null);
@@ -18,12 +19,14 @@ function irAlLogin() {
 
 export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<AppProfile | null>(null);
+  const [respaldo, setRespaldo] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/sesion", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Sesión no válida");
-        const { perfil } = (await response.json()) as { perfil: ProfileId };
+        const { perfil, respaldo: deRespaldo } = (await response.json()) as { perfil: ProfileId; respaldo?: boolean };
+        setRespaldo(deRespaldo === true);
         const encontrado = getProfile(perfil);
         if (!encontrado) throw new Error("Perfil no válido");
         setProfile(encontrado);
@@ -41,7 +44,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <ProfileContext.Provider value={{ profile, cerrarSesion }}>
+    <ProfileContext.Provider value={{ profile, cerrarSesion, respaldo }}>
       <ProfileAccessGuard>{children}</ProfileAccessGuard>
     </ProfileContext.Provider>
   );
