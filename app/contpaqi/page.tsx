@@ -59,6 +59,7 @@ function salud(agente: Agente | null) {
 export default function ContpaqiPage() {
   const [agente, setAgente] = useState<Agente | null>(null);
   const [tablas, setTablas] = useState<Tabla[]>([]);
+  const [espacio, setEspacio] = useState<{ usadoMb: number; limiteMb: number } | null>(null);
   const [cargado, setCargado] = useState(false);
   const [buscar, setBuscar] = useState("");
   const [soloActivas, setSoloActivas] = useState(false);
@@ -72,6 +73,7 @@ export default function ContpaqiPage() {
     if (!response.ok) throw new Error(data.error ?? "No fue posible cargar CONTPAQi");
     setAgente(data.agente);
     setTablas(data.tablas);
+    setEspacio(data.espacio ?? null);
     setCargado(true);
   }, []);
 
@@ -179,6 +181,13 @@ export default function ContpaqiPage() {
           <div className="kpi-card blue"><div className="kpi-label">Bases encontradas</div><div className="kpi-value">{new Set(tablas.map((tabla) => tabla.base)).size}</div></div>
           <div className="kpi-card green"><div className="kpi-label">Tablas copiándose</div><div className="kpi-value">{numero(activas.length)}</div><div className="kpi-unit">de {numero(tablas.length)}</div></div>
           <div className="kpi-card orange"><div className="kpi-label">Filas en OXDA</div><div className="kpi-value">{numero(copiadas)}</div></div>
+          {espacio && (
+            <div className={`kpi-card ${espacio.usadoMb >= espacio.limiteMb * 0.9 ? "red" : "blue"}`}>
+              <div className="kpi-label">Espacio usado</div>
+              <div className="kpi-value">{numero(espacio.usadoMb)} MB</div>
+              <div className="kpi-unit">de {numero(espacio.limiteMb)} MB permitidos</div>
+            </div>
+          )}
         </div>
       )}
 

@@ -1,15 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  CalendarClock,
   CalendarDays,
   ClipboardList,
   Contact,
   Download,
-  FileSearch,
-  Filter,
+  GripVertical,
+  KanbanSquare,
+  List,
+  Mail,
   MapPin,
+  MessageCircle,
   MessageSquarePlus,
+  Package,
+  Pencil,
   Phone,
   Plus,
   Save,
@@ -17,9 +23,9 @@ import {
   Store,
   Trash2,
   UserCircle,
-  Users,
   X,
 } from "lucide-react";
+import BuscadorOpciones from "@/components/buscador-opciones";
 import { OXDA_ZONES, useZone } from "@/components/zone-filter";
 
 /* ---------- Tipos ---------- */
@@ -31,6 +37,8 @@ type Seguimiento = {
   proximaAccion?: string;
   fechaProxima?: string;
 };
+
+type Etapa = "nuevo" | "contactado" | "propuesta" | "negociacion" | "recuperacion" | "cerrado" | "perdido";
 
 type Prospecto = {
   id: string;
@@ -48,23 +56,18 @@ type Prospecto = {
   productoInteres?: string;
   productoInteresId?: string;
   zona: string;
-  etapa: "nuevo" | "contactado" | "propuesta" | "negociacion" | "recuperacion" | "cerrado" | "perdido";
+  etapa: Etapa;
   notas?: string;
   seguimientos: Seguimiento[];
   creadoEn: string;
 };
 
-const ETAPAS: Prospecto["etapa"][] = [
-  "nuevo",
-  "contactado",
-  "propuesta",
-  "negociacion",
-  "recuperacion",
-  "cerrado",
-  "perdido",
-];
+type Vista = "embudo" | "lista" | "agenda";
+type Aviso = { tipo: "ok" | "error"; text: string; deshacer?: () => void };
 
-const ETAPA_LABEL: Record<Prospecto["etapa"], string> = {
+const ETAPAS: Etapa[] = ["nuevo", "contactado", "propuesta", "negociacion", "recuperacion", "cerrado", "perdido"];
+
+const ETAPA_LABEL: Record<Etapa, string> = {
   nuevo: "Nuevo",
   contactado: "Contactado",
   propuesta: "Propuesta",
@@ -74,27 +77,27 @@ const ETAPA_LABEL: Record<Prospecto["etapa"], string> = {
   perdido: "Perdido",
 };
 
-const ETAPA_BADGE: Record<Prospecto["etapa"], string> = {
-  nuevo: "badge-gray",
-  contactado: "badge-blue",
-  propuesta: "badge-orange",
-  negociacion: "badge-orange",
-  recuperacion: "badge-blue",
-  cerrado: "badge-green",
-  perdido: "badge-red",
+const ETAPA_COLOR: Record<Etapa, string> = {
+  nuevo: "#64748b",
+  contactado: "#0ea5e9",
+  propuesta: "#8b5cf6",
+  negociacion: "#f59e0b",
+  recuperacion: "#ec4899",
+  cerrado: "#16a34a",
+  perdido: "#e63946",
 };
 
-const CANALES = [
-  "Llamada",
-  "Visita",
-  "WhatsApp",
-  "Correo",
-  "Redes sociales",
-  "Referido",
-  "Evento / feria",
-  "Otro",
-];
+const ETAPA_AYUDA: Record<Etapa, string> = {
+  nuevo: "Recién capturados",
+  contactado: "Ya hubo primer contacto",
+  propuesta: "Cotización enviada",
+  negociacion: "Ajustando condiciones",
+  recuperacion: "Clientes por reactivar",
+  cerrado: "Ganados",
+  perdido: "Sin interés por ahora",
+};
 
+const CANALES = ["Llamada", "Visita", "WhatsApp", "Correo", "Redes sociales", "Referido", "Evento / feria", "Otro"];
 const ASESORES = ["Mario", "Gabriela", "Diego", "Gamaliel", "Adolfo", "Otro"];
 
 type CatalogProduct = {
@@ -106,14 +109,7 @@ type CatalogProduct = {
   active: boolean;
 };
 
-const TIPOS_SEGUIMIENTO: Seguimiento["tipo"][] = [
-  "llamada",
-  "visita",
-  "correo",
-  "whatsapp",
-  "propuesta",
-  "otro",
-];
+const TIPOS_SEGUIMIENTO: Seguimiento["tipo"][] = ["llamada", "visita", "correo", "whatsapp", "propuesta", "otro"];
 
 const STORAGE_KEY = "oxda-crm-prospectos";
 
@@ -122,28 +118,59 @@ function fmtDate(iso?: string) {
   return new Date(iso).toLocaleDateString("es-MX", { dateStyle: "medium" });
 }
 
-function hoyISO() {
-  return new Date().toISOString().split("T")[0];
+function fmtCorta(iso: string) {
+  return new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 }
 
-function uid() {
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+/** Fecha local AAAA-MM-DD; con toISOString, después de las 6 p. m. ya sería mañana. */
+function hoyISO() {
+  return new Date().toLocaleDateString("en-CA");
 }
+
+function iniciales(nombre: string) {
+  return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((parte) => parte[0]).join("").toUpperCase() || "?";
+}
+
+function soloDigitos(valor: string) {
+  return valor.replace(/\D/g, "");
+}
+
+/** El seguimiento más reciente por fecha; la API no garantiza el orden. */
+function ultimoSeguimiento(p: Prospecto) {
+  return [...p.seguimientos].sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+}
+
+type EstadoAccion = { fecha: string; accion: string; estado: "vencida" | "hoy" | "proxima" } | null;
+
+function proximaAccion(p: Prospecto): EstadoAccion {
+  const ultimo = ultimoSeguimiento(p);
+  if (!ultimo?.fechaProxima) return null;
+  const hoy = hoyISO();
+  const fecha = ultimo.fechaProxima.slice(0, 10);
+  return { fecha, accion: ultimo.proximaAccion ?? "", estado: fecha < hoy ? "vencida" : fecha === hoy ? "hoy" : "proxima" };
+}
+
+const ESTADO_ACCION_TEXTO = { vencida: "Vencida", hoy: "Hoy", proxima: "Próxima" } as const;
+const etapaAbierta = (etapa: Etapa) => etapa !== "cerrado" && etapa !== "perdido";
 
 /* ---------- Componente ---------- */
 export default function CrmPage() {
   const { zone } = useZone();
-  const [vista, setVista] = useState<"captura" | "prospectos" | "seguimientos">("captura");
+  const [vista, setVista] = useState<Vista>("embudo");
   const [prospectos, setProspectos] = useState<Prospecto[]>([]);
   const [cargado, setCargado] = useState(false);
   const [busqueda, setBusqueda] = useState("");
-  const [filtroEtapa, setFiltroEtapa] = useState<Prospecto["etapa"] | "todas">("todas");
-  const [msg, setMsg] = useState<{ tipo: "ok" | "error"; text: string } | null>(null);
+  const [filtroEtapa, setFiltroEtapa] = useState<Etapa | "todas">("todas");
+  const [filtroAsesor, setFiltroAsesor] = useState("todos");
+  const [aviso, setAviso] = useState<Aviso | null>(null);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
 
-  const [prospectoActivo, setProspectoActivo] = useState<Prospecto | null>(null);
+  const [detalleId, setDetalleId] = useState<string | null>(null);
+  const [formAbierto, setFormAbierto] = useState(false);
   const [editando, setEditando] = useState<Prospecto | null>(null);
+  const [arrastrando, setArrastrando] = useState<string | null>(null);
+  const [sobreEtapa, setSobreEtapa] = useState<Etapa | null>(null);
 
   const formInicial: Prospecto = useMemo(
     () => ({
@@ -171,19 +198,16 @@ export default function CrmPage() {
   );
 
   const [form, setForm] = useState<Prospecto>(formInicial);
-  const [formSeg, setFormSeg] = useState<{
-    fecha: string;
-    tipo: Seguimiento["tipo"];
-    comentario: string;
-    proximaAccion: string;
-    fechaProxima: string;
-  }>({
-    fecha: hoyISO(),
-    tipo: "llamada",
-    comentario: "",
-    proximaAccion: "",
-    fechaProxima: "",
-  });
+  const segInicial = { fecha: hoyISO(), tipo: "llamada" as Seguimiento["tipo"], comentario: "", proximaAccion: "", fechaProxima: "" };
+  const [formSeg, setFormSeg] = useState(segInicial);
+
+  const detalle = prospectos.find((p) => p.id === detalleId) ?? null;
+
+  // "Deshacer" se ejecuta después; necesita la lista vigente, no la del momento del aviso.
+  const prospectosRef = useRef(prospectos);
+  useEffect(() => {
+    prospectosRef.current = prospectos;
+  }, [prospectos]);
 
   /* Cargar desde Supabase */
   useEffect(() => {
@@ -216,14 +240,40 @@ export default function CrmPage() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prospectos));
   }, [prospectos, cargado]);
 
-  function mostrarMsg(text: string, tipo: "ok" | "error" = "ok") {
-    setMsg({ tipo, text });
-    setTimeout(() => setMsg(null), 3500);
+  // Esc cierra la ventana o el panel abierto.
+  useEffect(() => {
+    const alTeclear = (evento: KeyboardEvent) => {
+      if (evento.key !== "Escape") return;
+      if (formAbierto) cerrarFormulario();
+      else if (detalleId) setDetalleId(null);
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  });
+
+  useEffect(() => {
+    if (!aviso) return;
+    const temporizador = setTimeout(() => setAviso(null), aviso.deshacer ? 6000 : 3500);
+    return () => clearTimeout(temporizador);
+  }, [aviso]);
+
+  function mostrarMsg(text: string, tipo: "ok" | "error" = "ok", deshacer?: () => void) {
+    setAviso({ tipo, text, deshacer });
   }
 
   function resetForm() {
     setForm(formInicial);
     setEditando(null);
+  }
+
+  function abrirNuevo() {
+    resetForm();
+    setFormAbierto(true);
+  }
+
+  function cerrarFormulario() {
+    setFormAbierto(false);
+    resetForm();
   }
 
   async function guardarProspecto(e: React.FormEvent) {
@@ -232,8 +282,8 @@ export default function CrmPage() {
       mostrarMsg("Nombre del prospecto, negocio y número de contacto son obligatorios.", "error");
       return;
     }
-    const phone = form.contacto1.replace(/\D/g, "");
-    const secondaryPhone = form.contacto2.replace(/\D/g, "");
+    const phone = soloDigitos(form.contacto1);
+    const secondaryPhone = soloDigitos(form.contacto2);
     if (phone.length !== 10 || /^(\d)\1{9}$/.test(phone) || ["1234567890", "0123456789", "0000000000"].includes(phone)) {
       mostrarMsg("El número principal parece inválido o posiblemente falso. Captura 10 dígitos válidos.", "error");
       return;
@@ -244,8 +294,8 @@ export default function CrmPage() {
     }
     const duplicate = prospectos.find((item) =>
       item.id !== editando?.id &&
-      ([item.contacto1, item.contacto2].map((value) => value.replace(/\D/g, "")).includes(phone) ||
-        (secondaryPhone && [item.contacto1, item.contacto2].map((value) => value.replace(/\D/g, "")).includes(secondaryPhone)) ||
+      ([item.contacto1, item.contacto2].map(soloDigitos).includes(phone) ||
+        (secondaryPhone && [item.contacto1, item.contacto2].map(soloDigitos).includes(secondaryPhone)) ||
         item.nombreNegocio.trim().toUpperCase() === form.nombreNegocio.trim().toUpperCase())
     );
     if (duplicate) {
@@ -261,10 +311,16 @@ export default function CrmPage() {
 
     try {
       if (editando) {
+        // Un producto anterior al catálogo no tiene ID: sin ID, la API lo borraría al guardar.
+        const conservarProductoAnterior = !formToSave.productoInteresId && Boolean(formToSave.productoInteres);
         const res = await fetch(`/api/v1/crm/prospectos/${editando.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...formToSave, id: editando.id }),
+          body: JSON.stringify({
+            ...formToSave,
+            id: editando.id,
+            productoInteresId: conservarProductoAnterior ? undefined : formToSave.productoInteresId,
+          }),
         });
         if (!res.ok) throw new Error("Error al actualizar");
         setProspectos((prev) => prev.map((p) => (p.id === editando.id ? { ...formToSave, id: editando.id, creadoEn: editando.creadoEn, seguimientos: editando.seguimientos } : p)));
@@ -281,8 +337,7 @@ export default function CrmPage() {
         setProspectos((prev) => [newProspecto, ...prev]);
         mostrarMsg("Prospecto capturado correctamente.");
       }
-      resetForm();
-      setVista("prospectos");
+      cerrarFormulario();
     } catch {
       mostrarMsg("No se pudo guardar en Supabase.", "error");
     }
@@ -294,7 +349,7 @@ export default function CrmPage() {
       const res = await fetch(`/api/v1/crm/prospectos/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Error al eliminar");
       setProspectos((prev) => prev.filter((p) => p.id !== id));
-      if (prospectoActivo?.id === id) setProspectoActivo(null);
+      if (detalleId === id) setDetalleId(null);
       mostrarMsg("Prospecto eliminado.");
     } catch {
       mostrarMsg("No se pudo eliminar en Supabase.", "error");
@@ -304,50 +359,52 @@ export default function CrmPage() {
   function abrirEditar(p: Prospecto) {
     setForm(p);
     setEditando(p);
-    setVista("captura");
+    setFormAbierto(true);
   }
 
-  function abrirSeguimientos(p: Prospecto) {
-    setProspectoActivo(p);
-    setVista("seguimientos");
+  function abrirDetalle(p: Prospecto) {
+    setFormSeg(segInicial);
+    setDetalleId(p.id);
+  }
+
+  /** Cambia la etapa al instante y la guarda; si falla, regresa a la anterior. */
+  async function moverEtapa(id: string, etapa: Etapa) {
+    const prospecto = prospectosRef.current.find((p) => p.id === id);
+    if (!prospecto || prospecto.etapa === etapa) return;
+    const anterior = prospecto.etapa;
+    setProspectos((prev) => prev.map((p) => (p.id === id ? { ...p, etapa } : p)));
+    try {
+      const res = await fetch(`/api/v1/crm/prospectos/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ etapa }),
+      });
+      if (!res.ok) throw new Error("Error al mover");
+      mostrarMsg(`${prospecto.nombreNegocio} pasó a ${ETAPA_LABEL[etapa]}.`, "ok", () => void moverEtapa(id, anterior));
+    } catch {
+      setProspectos((prev) => prev.map((p) => (p.id === id ? { ...p, etapa: anterior } : p)));
+      mostrarMsg("No se pudo cambiar la etapa. Intenta de nuevo.", "error");
+    }
   }
 
   async function agregarSeguimiento(e: React.FormEvent) {
     e.preventDefault();
-    if (!prospectoActivo) return;
+    if (!detalle) return;
     if (!formSeg.comentario.trim()) {
       mostrarMsg("Escribe un comentario del seguimiento.", "error");
       return;
     }
 
     try {
-      const res = await fetch(`/api/v1/crm/prospectos/${prospectoActivo.id}/seguimientos`, {
+      const res = await fetch(`/api/v1/crm/prospectos/${detalle.id}/seguimientos`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formSeg),
       });
       if (!res.ok) throw new Error("Error al guardar seguimiento");
       const seg: Seguimiento = await res.json();
-
-      setProspectos((prev) =>
-        prev.map((p) =>
-          p.id === prospectoActivo.id
-            ? { ...p, seguimientos: [seg, ...p.seguimientos] }
-            : p
-        )
-      );
-
-      setProspectoActivo((prev) =>
-        prev ? { ...prev, seguimientos: [seg, ...prev.seguimientos] } : null
-      );
-
-      setFormSeg({
-        fecha: hoyISO(),
-        tipo: "llamada",
-        comentario: "",
-        proximaAccion: "",
-        fechaProxima: "",
-      });
+      setProspectos((prev) => prev.map((p) => (p.id === detalle.id ? { ...p, seguimientos: [seg, ...p.seguimientos] } : p)));
+      setFormSeg(segInicial);
       mostrarMsg("Seguimiento registrado.");
     } catch {
       mostrarMsg("No se pudo guardar el seguimiento.", "error");
@@ -355,63 +412,67 @@ export default function CrmPage() {
   }
 
   async function eliminarSeguimiento(segId: string) {
-    if (!prospectoActivo) return;
+    if (!detalle) return;
     if (!confirm("¿Eliminar este seguimiento?")) return;
     try {
-      const res = await fetch(`/api/v1/crm/prospectos/${prospectoActivo.id}/seguimientos?segId=${segId}`, { method: "DELETE" });
+      const res = await fetch(`/api/v1/crm/prospectos/${detalle.id}/seguimientos?segId=${segId}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Error al eliminar");
-      setProspectos((prev) =>
-        prev.map((p) =>
-          p.id === prospectoActivo.id
-            ? { ...p, seguimientos: p.seguimientos.filter((s) => s.id !== segId) }
-            : p
-        )
-      );
-      setProspectoActivo((prev) =>
-        prev
-          ? { ...prev, seguimientos: prev.seguimientos.filter((s) => s.id !== segId) }
-          : null
-      );
+      setProspectos((prev) => prev.map((p) => (p.id === detalle.id ? { ...p, seguimientos: p.seguimientos.filter((s) => s.id !== segId) } : p)));
     } catch {
       mostrarMsg("No se pudo eliminar el seguimiento.", "error");
     }
   }
 
-  const prospectosFiltrados = useMemo(() => {
+  const enZona = useMemo(() => prospectos.filter((p) => zone === "TODAS" || p.zona === zone), [prospectos, zone]);
+
+  // La búsqueda y el asesor aplican a todas las vistas; la etapa solo a la lista.
+  const visibles = useMemo(() => {
     const term = busqueda.toLowerCase().trim();
-    return prospectos
-      .filter((p) => zone === "TODAS" || p.zona === zone)
-      .filter((p) => (filtroEtapa === "todas" ? true : p.etapa === filtroEtapa))
-      .filter(
-        (p) =>
-          !term ||
-          p.nombreProspecto.toLowerCase().includes(term) ||
-          p.nombreNegocio.toLowerCase().includes(term) ||
-          p.municipio.toLowerCase().includes(term) ||
-          p.estado.toLowerCase().includes(term) ||
-          p.asesor.toLowerCase().includes(term) ||
-          p.correo.toLowerCase().includes(term)
+    return enZona
+      .filter((p) => filtroAsesor === "todos" || p.asesor === filtroAsesor)
+      .filter((p) =>
+        !term ||
+        [p.nombreProspecto, p.nombreNegocio, p.municipio, p.estado, p.asesor, p.correo, p.contacto1, p.productoInteres ?? ""]
+          .some((campo) => campo.toLowerCase().includes(term))
       )
       .sort((a, b) => new Date(b.creadoEn).getTime() - new Date(a.creadoEn).getTime());
-  }, [prospectos, busqueda, filtroEtapa, zone]);
+  }, [enZona, busqueda, filtroAsesor]);
+
+  const prospectosFiltrados = useMemo(
+    () => visibles.filter((p) => (filtroEtapa === "todas" ? true : p.etapa === filtroEtapa)),
+    [visibles, filtroEtapa]
+  );
+
+  const porEtapa = useMemo(() => {
+    const grupos = Object.fromEntries(ETAPAS.map((etapa) => [etapa, [] as Prospecto[]])) as Record<Etapa, Prospecto[]>;
+    for (const p of visibles) grupos[p.etapa]?.push(p);
+    return grupos;
+  }, [visibles]);
 
   const totales = useMemo(() => {
-    const scoped = prospectos.filter((p) => zone === "TODAS" || p.zona === zone);
-    const total = scoped.length;
-    const nuevo = scoped.filter((p) => p.etapa === "nuevo").length;
-    const contactado = scoped.filter((p) => p.etapa === "contactado").length;
-    const propuesta = scoped.filter((p) => p.etapa === "propuesta").length;
-    const negociacion = scoped.filter((p) => p.etapa === "negociacion").length;
-    const cerrado = scoped.filter((p) => p.etapa === "cerrado").length;
-    const perdido = scoped.filter((p) => p.etapa === "perdido").length;
-    const pendientes = scoped.filter(
-      (p) =>
-        p.seguimientos.length > 0 &&
-        p.seguimientos[0].fechaProxima &&
-        new Date(p.seguimientos[0].fechaProxima) >= new Date(hoyISO())
-    ).length;
-    return { total, nuevo, contactado, propuesta, negociacion, cerrado, perdido, pendientes };
-  }, [prospectos, zone]);
+    const cuenta = (etapa: Etapa) => enZona.filter((p) => p.etapa === etapa).length;
+    const acciones = enZona.filter((p) => etapaAbierta(p.etapa)).map(proximaAccion);
+    const cerrado = cuenta("cerrado");
+    const perdido = cuenta("perdido");
+    return {
+      total: enZona.length,
+      nuevo: cuenta("nuevo"),
+      enCurso: cuenta("contactado") + cuenta("propuesta") + cuenta("negociacion") + cuenta("recuperacion"),
+      propuesta: cuenta("propuesta") + cuenta("negociacion"),
+      cerrado,
+      tasaCierre: cerrado + perdido > 0 ? Math.round((cerrado / (cerrado + perdido)) * 100) : null,
+      pendientes: acciones.filter((a) => a && a.estado !== "vencida").length,
+      vencidas: acciones.filter((a) => a?.estado === "vencida").length,
+    };
+  }, [enZona]);
+
+  const agenda = useMemo(() => {
+    return visibles
+      .filter((p) => etapaAbierta(p.etapa))
+      .map((p) => ({ p, accion: proximaAccion(p) }))
+      .filter((item): item is { p: Prospecto; accion: NonNullable<EstadoAccion> } => item.accion !== null)
+      .sort((a, b) => a.accion.fecha.localeCompare(b.accion.fecha));
+  }, [visibles]);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -425,45 +486,76 @@ export default function CrmPage() {
   function exportarProspectos() {
     const rows = [
       ["FECHA", "PROSPECTO", "NEGOCIO", "CONTACTO", "CORREO", "PRODUCTO", "ETAPA", "ASESOR", "ZONA"],
-      ...prospectos.filter((item) => zone === "TODAS" || item.zona === zone).map((item) => [item.fecha, item.nombreProspecto, item.nombreNegocio, item.contacto1, item.correo, item.productoInteres ?? "", ETAPA_LABEL[item.etapa], item.asesor, item.zona]),
+      ...enZona.map((item) => [item.fecha, item.nombreProspecto, item.nombreNegocio, item.contacto1, item.correo, item.productoInteres ?? "", ETAPA_LABEL[item.etapa], item.asesor, item.zona]),
     ];
     const csv = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n");
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    link.href = URL.createObjectURL(new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" }));
     link.download = "prospectos-oxda.csv";
     link.click();
     URL.revokeObjectURL(link.href);
   }
 
-  const TabButton = ({
-    keyVista,
-    label,
-    icon: Icon,
-  }: {
-    keyVista: typeof vista;
-    label: string;
-    icon: React.ElementType;
-  }) => (
-    <button
-      onClick={() => setVista(keyVista)}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "8px",
-        padding: "10px 22px",
-        borderRadius: "10px",
-        border: "1px solid",
-        borderColor: vista === keyVista ? "rgba(0,48,135,0.55)" : "rgba(255,255,255,0.10)",
-        background: vista === keyVista ? "rgba(0,48,135,0.28)" : "rgba(255,255,255,0.04)",
-        color: vista === keyVista ? "#fff" : "var(--text-muted)",
-        fontSize: "13px",
-        fontWeight: 700,
-        cursor: "pointer",
-        transition: "all .18s ease",
-      }}
+  /* ---------- Piezas ---------- */
+  // Funciones que devuelven JSX (no componentes): así React no recrea la tarjeta en cada
+  // actualización, lo que cancelaría un arrastre en curso.
+  const selectorEtapa = (p: Prospecto, clase: string) => (
+    <select
+      className={clase}
+      aria-label={`Mover ${p.nombreNegocio} a otra etapa`}
+      value={p.etapa}
+      onClick={(evento) => evento.stopPropagation()}
+      onChange={(evento) => void moverEtapa(p.id, evento.target.value as Etapa)}
     >
-      <Icon size={16} />
-      {label}
+      {ETAPAS.map((etapa) => <option key={etapa} value={etapa}>{ETAPA_LABEL[etapa]}</option>)}
+    </select>
+  );
+
+  const tarjeta = (p: Prospecto) => {
+    const accion = etapaAbierta(p.etapa) ? proximaAccion(p) : null;
+    return (
+      <article
+        key={p.id}
+        className={`crm-tarjeta${arrastrando === p.id ? " arrastrando" : ""}`}
+        draggable
+        tabIndex={0}
+        aria-label={`${p.nombreNegocio}, ${ETAPA_LABEL[p.etapa]}. Enter para abrir.`}
+        onDragStart={(evento) => {
+          evento.dataTransfer.setData("text/plain", p.id);
+          evento.dataTransfer.effectAllowed = "move";
+          setArrastrando(p.id);
+        }}
+        onDragEnd={() => { setArrastrando(null); setSobreEtapa(null); }}
+        onClick={() => abrirDetalle(p)}
+        onKeyDown={(evento) => { if (evento.key === "Enter") abrirDetalle(p); }}
+      >
+        <div className="crm-tarjeta-cabeza">
+          <GripVertical size={14} className="crm-agarre" aria-hidden="true" />
+          <strong>{p.nombreNegocio}</strong>
+        </div>
+        <p className="crm-tarjeta-persona">{p.nombreProspecto}{p.cargoProspecto ? ` · ${p.cargoProspecto}` : ""}</p>
+        {p.productoInteres && <span className="crm-chip"><Package size={12} aria-hidden="true" /> {p.productoInteres}</span>}
+        {accion && (
+          <span className={`crm-accion ${accion.estado}`}>
+            <CalendarClock size={12} aria-hidden="true" /> {ESTADO_ACCION_TEXTO[accion.estado]} · {fmtCorta(accion.fecha)}
+            {accion.accion && <span className="crm-accion-texto"> · {accion.accion}</span>}
+          </span>
+        )}
+        <div className="crm-tarjeta-pie">
+          <span className="crm-avatar" title={p.asesor}>{iniciales(p.asesor)}</span>
+          <span className="crm-meta">
+            {p.municipio && <span><MapPin size={11} aria-hidden="true" /> {p.municipio}</span>}
+            <span title="Seguimientos"><MessageSquarePlus size={11} aria-hidden="true" /> {p.seguimientos.length}</span>
+          </span>
+          {selectorEtapa(p, "crm-mover")}
+        </div>
+      </article>
+    );
+  };
+
+  const botonVista = (valor: Vista, etiqueta: string, Icono: React.ElementType) => (
+    <button key={valor} type="button" className={`crm-vista${vista === valor ? " activa" : ""}`} aria-pressed={vista === valor} onClick={() => setVista(valor)}>
+      <Icono size={15} aria-hidden="true" /> {etiqueta}
     </button>
   );
 
@@ -471,350 +563,129 @@ export default function CrmPage() {
     <>
       <div className="topbar">
         <span className="topbar-title">🤝 CRM</span>
-        <span className="topbar-badge">Captura · Prospectos · Seguimiento</span>
+        <span className="topbar-badge">Embudo · Prospectos · Seguimiento</span>
       </div>
 
-      <div className="page">
-        <div className="page-header">
-          <h1 className="page-title">Centro de Captura y Seguimiento</h1>
-          <p className="page-subtitle">
-            Registra prospectos, administra su información y lleva el historial de seguimiento.
-          </p>
-        </div>
-
-        {/* KPIs */}
-        <div className="kpi-grid" style={{ marginBottom: "1.25rem" }}>
-          <div className="kpi-card blue">
-            <div className="kpi-label">Total prospectos</div>
-            <div className="kpi-value">{totales.total}</div>
+      <div className="page crm-pagina">
+        <div className="crm-encabezado">
+          <div>
+            <h1 className="page-title">Prospectos y CRM</h1>
+            <p className="page-subtitle">Arrastra cada prospecto por las etapas del embudo y lleva su seguimiento en un solo lugar.</p>
           </div>
-          <div className="kpi-card orange">
-            <div className="kpi-label">Nuevos</div>
-            <div className="kpi-value">{totales.nuevo}</div>
-          </div>
-          <div className="kpi-card blue">
-            <div className="kpi-label">En propuesta</div>
-            <div className="kpi-value">{totales.propuesta + totales.negociacion}</div>
-          </div>
-          <div className="kpi-card green">
-            <div className="kpi-label">Cerrados</div>
-            <div className="kpi-value">{totales.cerrado}</div>
-          </div>
-          <div className="kpi-card orange">
-            <div className="kpi-label">Seguimientos pendientes</div>
-            <div className="kpi-value">{totales.pendientes}</div>
+          <div className="crm-acciones">
+            <button className="btn btn-ghost" onClick={exportarProspectos}><Download size={16} /> Exportar</button>
+            <button className="btn btn-primary" onClick={abrirNuevo}><Plus size={16} /> Nuevo prospecto</button>
           </div>
         </div>
 
-        {/* Tabs */}
-        <div style={{ display: "flex", gap: "8px", marginBottom: "1.25rem", flexWrap: "wrap" }}>
-          <TabButton keyVista="captura" label="Captura" icon={Plus} />
-          <TabButton keyVista="prospectos" label="Prospectos" icon={Users} />
-          <TabButton keyVista="seguimientos" label="Seguimientos" icon={ClipboardList} />
+        {/* Indicadores */}
+        <div className="crm-kpis">
+          <div className="crm-kpi"><span>Total prospectos</span><strong>{totales.total}</strong><small>{totales.nuevo} nuevos</small></div>
+          <div className="crm-kpi"><span>En curso</span><strong>{totales.enCurso}</strong><small>{totales.propuesta} en propuesta o negociación</small></div>
+          <div className="crm-kpi exito"><span>Cerrados</span><strong>{totales.cerrado}</strong><small>{totales.tasaCierre === null ? "Sin cierres aún" : `${totales.tasaCierre}% de tasa de cierre`}</small></div>
+          <div className={`crm-kpi${totales.vencidas > 0 ? " alerta" : ""}`}>
+            <span>Seguimientos pendientes</span><strong>{totales.pendientes}</strong>
+            <small>{totales.vencidas > 0 ? `${totales.vencidas} vencidos` : "Ninguno vencido"}</small>
+          </div>
         </div>
 
-        {msg && (
-          <div
-            className={`alert alert-${msg.tipo === "ok" ? "success" : "error"}`}
-            style={{ marginBottom: "1rem" }}
-          >
-            {msg.text}
+        {/* Embudo proporcional */}
+        {totales.total > 0 && (
+          <div className="crm-barra" aria-label="Distribución del embudo">
+            {ETAPAS.map((etapa) => {
+              const cantidad = enZona.filter((p) => p.etapa === etapa).length;
+              if (cantidad === 0) return null;
+              return (
+                <span key={etapa} style={{ flexGrow: cantidad, background: ETAPA_COLOR[etapa] }} title={`${ETAPA_LABEL[etapa]}: ${cantidad}`}>
+                  {ETAPA_LABEL[etapa]} {cantidad}
+                </span>
+              );
+            })}
           </div>
         )}
 
-        {/* ================= VISTA CAPTURA ================= */}
-        {vista === "captura" && (
-          <div className="card">
-            <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Contact size={18} />
-              {editando ? "Editar prospecto" : "Nueva captura de prospecto"}
-            </div>
+        {/* Vistas y filtros */}
+        <div className="crm-herramientas">
+          <div className="crm-vistas" role="group" aria-label="Vista">
+            {botonVista("embudo", "Embudo", KanbanSquare)}
+            {botonVista("lista", "Lista", List)}
+            {botonVista("agenda", "Agenda", CalendarClock)}
+          </div>
+          <label className="crm-buscar">
+            <Search size={15} aria-hidden="true" />
+            <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar nombre, negocio, teléfono, producto…" aria-label="Buscar prospectos" />
+          </label>
+          <select className="form-input crm-filtro" value={filtroAsesor} onChange={(e) => setFiltroAsesor(e.target.value)} aria-label="Filtrar por asesor">
+            <option value="todos">Todos los asesores</option>
+            {ASESORES.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+          {vista === "lista" && (
+            <select className="form-input crm-filtro" value={filtroEtapa} onChange={(e) => setFiltroEtapa(e.target.value as Etapa | "todas")} aria-label="Filtrar por etapa">
+              <option value="todas">Todas las etapas</option>
+              {ETAPAS.map((e) => <option key={e} value={e}>{ETAPA_LABEL[e]}</option>)}
+            </select>
+          )}
+        </div>
 
-            <form onSubmit={guardarProspecto}>
-              <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-                <div className="form-group">
-                  <label className="form-label">
-                    <CalendarDays size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                    Fecha de captura
-                  </label>
-                  <input
-                    className="form-input"
-                    type="date"
-                    name="fecha"
-                    value={form.fecha}
-                    onChange={handleChange}
-                    required
-                  />
-                </div>
+        {!cargado && <p className="page-subtitle">Cargando prospectos…</p>}
 
-                <div className="form-group">
-                  <label className="form-label">
-                    <UserCircle size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                    Asesor
-                  </label>
-                  <select className="form-input" name="asesor" value={form.asesor} onChange={handleChange}>
-                    {ASESORES.map((a) => (
-                      <option key={a}>{a}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Canal o medio</label>
-                  <select className="form-input" name="canal" value={form.canal} onChange={handleChange}>
-                    {CANALES.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Zona comercial</label>
-                  <select className="form-input" name="zona" value={form.zona} onChange={handleChange}>
-                    {OXDA_ZONES.filter((item) => item !== "TODAS").map((item) => <option key={item}>{item}</option>)}
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ gridColumn: "span 2" }}>
-                  <label className="form-label">Nombre del prospecto</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    name="nombreProspecto"
-                    value={form.nombreProspecto}
-                    onChange={handleChange}
-                    placeholder="Ej. Juan Pérez"
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Cargo del prospecto</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    name="cargoProspecto"
-                    value={form.cargoProspecto}
-                    onChange={handleChange}
-                    placeholder="Ej. Gerente de compras"
-                  />
-                </div>
-
-                <div className="form-group" style={{ gridColumn: "span 2" }}>
-                  <label className="form-label">
-                    <Store size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                    Nombre del negocio
-                  </label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    name="nombreNegocio"
-                    value={form.nombreNegocio}
-                    onChange={handleChange}
-                    placeholder="Ej. Cremería Los Altos"
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">
-                    <MapPin size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                    Municipio
-                  </label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    name="municipio"
-                    value={form.municipio}
-                    onChange={handleChange}
-                    placeholder="Ej. Guadalajara"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Estado</label>
-                  <input
-                    className="form-input"
-                    type="text"
-                    name="estado"
-                    value={form.estado}
-                    onChange={handleChange}
-                    placeholder="Ej. Jalisco"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">
-                    <Phone size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                    Contacto 1
-                  </label>
-                  <input
-                    className="form-input"
-                    type="tel"
-                    name="contacto1"
-                    value={form.contacto1}
-                    onChange={handleChange}
-                    placeholder="10 dígitos · obligatorio"
-                    minLength={10}
-                    maxLength={14}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Contacto 2</label>
-                  <input
-                    className="form-input"
-                    type="tel"
-                    name="contacto2"
-                    value={form.contacto2}
-                    onChange={handleChange}
-                    placeholder="Teléfono alternativo"
-                  />
-                </div>
-
-                <div className="form-group" style={{ gridColumn: "span 2" }}>
-                  <label className="form-label">Correo electrónico</label>
-                  <input
-                    className="form-input"
-                    type="email"
-                    name="correo"
-                    value={form.correo}
-                    onChange={handleChange}
-                    placeholder="correo@negocio.com"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Producto de interés · catálogo vigente</label>
-                  <select
-                    className="form-input"
-                    name="productoInteresId"
-                    value={form.productoInteresId ?? ""}
-                    onChange={handleChange}
-                    disabled={catalogLoading || catalogProducts.length === 0}
-                  >
-                    <option value="">{catalogLoading ? "CARGANDO CATÁLOGO…" : "SELECCIONA UN PRODUCTO…"}</option>
-                    {!form.productoInteresId && form.productoInteres && (
-                      <option value="" disabled>LEGADO: {form.productoInteres}</option>
-                    )}
-                    {catalogProducts.map((producto) => (
-                      <option key={producto.id} value={producto.id}>{producto.code} · {producto.product}</option>
-                    ))}
-                  </select>
-                  {!catalogLoading && catalogProducts.length === 0 && (
-                    <small style={{ color: "var(--danger)" }}>No hay productos activos en el catálogo de precios.</small>
-                  )}
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Etapa actual</label>
-                  <select className="form-input" name="etapa" value={form.etapa} onChange={handleChange}>
-                    {ETAPAS.map((e) => (
-                      <option key={e} value={e}>
-                        {ETAPA_LABEL[e]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ gridColumn: "1 / -1" }}>
-                  <label className="form-label">Notas adicionales</label>
-                  <textarea
-                    className="form-input"
-                    name="notas"
-                    rows={3}
-                    value={form.notas}
-                    onChange={handleChange}
-                    placeholder="Observaciones, referencias, ubicación, etc."
-                    style={{ resize: "vertical" }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "flex", gap: "10px", marginTop: "1.25rem", flexWrap: "wrap" }}>
-                <button type="submit" className="btn btn-primary">
-                  <Save size={16} />
-                  {editando ? "Guardar cambios" : "Guardar prospecto"}
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={resetForm}>
-                  <X size={16} />
-                  Limpiar
-                </button>
-              </div>
-            </form>
+        {cargado && prospectos.length === 0 && (
+          <div className="card empty">
+            <div className="empty-icon">🤝</div>
+            <p>Aún no hay prospectos capturados.</p>
+            <button className="btn btn-primary" onClick={abrirNuevo}><Plus size={16} /> Capturar el primero</button>
           </div>
         )}
 
-        {/* ================= VISTA PROSPECTOS ================= */}
-        {vista === "prospectos" && (
+        {/* ================= EMBUDO ================= */}
+        {cargado && prospectos.length > 0 && vista === "embudo" && (
+          <div className="crm-tablero">
+            {ETAPAS.map((etapa) => (
+              <section
+                key={etapa}
+                className={`crm-columna${sobreEtapa === etapa ? " destino" : ""}`}
+                style={{ "--etapa": ETAPA_COLOR[etapa] } as React.CSSProperties}
+                aria-label={`${ETAPA_LABEL[etapa]}: ${porEtapa[etapa].length} prospectos`}
+                onDragOver={(evento) => {
+                  evento.preventDefault();
+                  evento.dataTransfer.dropEffect = "move";
+                  if (sobreEtapa !== etapa) setSobreEtapa(etapa);
+                }}
+                onDragLeave={(evento) => {
+                  if (!evento.currentTarget.contains(evento.relatedTarget as Node | null)) setSobreEtapa(null);
+                }}
+                onDrop={(evento) => {
+                  evento.preventDefault();
+                  const id = evento.dataTransfer.getData("text/plain");
+                  setSobreEtapa(null);
+                  setArrastrando(null);
+                  if (id) void moverEtapa(id, etapa);
+                }}
+              >
+                <header className="crm-columna-cabeza">
+                  <span className="crm-punto" aria-hidden="true" />
+                  <div>
+                    <h2>{ETAPA_LABEL[etapa]}</h2>
+                    <small>{ETAPA_AYUDA[etapa]}</small>
+                  </div>
+                  <span className="crm-contador">{porEtapa[etapa].length}</span>
+                </header>
+                <div className="crm-columna-cuerpo">
+                  {porEtapa[etapa].map(tarjeta)}
+                  {porEtapa[etapa].length === 0 && <div className="crm-columna-vacia">Arrastra un prospecto aquí</div>}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {/* ================= LISTA ================= */}
+        {cargado && prospectos.length > 0 && vista === "lista" && (
           <div className="card">
-            <div
-              className="card-title"
-              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
-            >
-              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Users size={18} />
-                Directorio de prospectos
-              </span>
-              <span style={{ display: "flex", gap: 8 }}>
-                <button className="btn btn-ghost" onClick={exportarProspectos}>
-                  <Download size={16} />
-                  Exportar
-                </button>
-                <button className="btn btn-primary" onClick={() => { resetForm(); setVista("captura"); }}>
-                  <Plus size={16} />
-                  Nuevo prospecto
-                </button>
-              </span>
-            </div>
-
-            {/* Filtros */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                gap: "12px",
-                marginBottom: "1rem",
-              }}
-            >
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">
-                  <Search size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                  Buscar
-                </label>
-                <input
-                  className="form-input"
-                  type="text"
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  placeholder="Nombre, negocio, municipio, correo..."
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">
-                  <Filter size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                  Etapa
-                </label>
-                <select
-                  className="form-input"
-                  value={filtroEtapa}
-                  onChange={(e) => setFiltroEtapa(e.target.value as Prospecto["etapa"] | "todas")}
-                >
-                  <option value="todas">Todas</option>
-                  {ETAPAS.map((e) => (
-                    <option key={e} value={e}>
-                      {ETAPA_LABEL[e]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
             {prospectosFiltrados.length === 0 ? (
               <div className="empty">
-                <div className="empty-icon">🤝</div>
-                <p>{prospectos.length === 0 ? "Aún no hay prospectos capturados." : "Ningún prospecto coincide con tu búsqueda."}</p>
+                <div className="empty-icon">🔎</div>
+                <p>Ningún prospecto coincide con tu búsqueda.</p>
               </div>
             ) : (
               <div className="table-wrap">
@@ -841,9 +712,7 @@ export default function CrmPage() {
                           <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                             {p.nombreNegocio} {p.cargoProspecto ? `· ${p.cargoProspecto}` : ""}
                           </div>
-                          {p.productoInteres && (
-                            <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: 3 }}>Interés: {p.productoInteres}</div>
-                          )}
+                          {p.productoInteres && <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: 3 }}>Interés: {p.productoInteres}</div>}
                         </td>
                         <td>
                           {p.contacto1 && <div style={{ fontSize: "13px" }}>{p.contacto1}</div>}
@@ -857,37 +726,14 @@ export default function CrmPage() {
                         <td>{p.asesor}</td>
                         <td>{p.canal}</td>
                         <td>
-                          <span className={`badge ${ETAPA_BADGE[p.etapa]}`}>{ETAPA_LABEL[p.etapa]}</span>
+                          <span className="crm-etiqueta" style={{ "--etapa": ETAPA_COLOR[p.etapa] } as React.CSSProperties}>{ETAPA_LABEL[p.etapa]}</span>
                         </td>
-                        <td style={{ textAlign: "center" }}>
-                          <span className="badge badge-gray">{p.seguimientos.length}</span>
-                        </td>
+                        <td style={{ textAlign: "center" }}><span className="badge badge-gray">{p.seguimientos.length}</span></td>
                         <td style={{ textAlign: "center" }}>
                           <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
-                            <button
-                              className="btn btn-ghost"
-                              style={{ padding: "5px 8px", fontSize: "12px" }}
-                              onClick={() => abrirSeguimientos(p)}
-                              title="Seguimientos"
-                            >
-                              <ClipboardList size={14} />
-                            </button>
-                            <button
-                              className="btn btn-ghost"
-                              style={{ padding: "5px 8px", fontSize: "12px" }}
-                              onClick={() => abrirEditar(p)}
-                              title="Editar"
-                            >
-                              <FileSearch size={14} />
-                            </button>
-                            <button
-                              className="btn btn-danger"
-                              style={{ padding: "5px 8px", fontSize: "12px" }}
-                              onClick={() => eliminarProspecto(p.id)}
-                              title="Eliminar"
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                            <button className="btn btn-ghost" style={{ padding: "5px 8px" }} onClick={() => abrirDetalle(p)} title="Seguimientos" aria-label={`Seguimientos de ${p.nombreNegocio}`}><ClipboardList size={14} /></button>
+                            <button className="btn btn-ghost" style={{ padding: "5px 8px" }} onClick={() => abrirEditar(p)} title="Editar" aria-label={`Editar ${p.nombreNegocio}`}><Pencil size={14} /></button>
+                            <button className="btn btn-danger" style={{ padding: "5px 8px" }} onClick={() => eliminarProspecto(p.id)} title="Eliminar" aria-label={`Eliminar ${p.nombreNegocio}`}><Trash2 size={14} /></button>
                           </div>
                         </td>
                       </tr>
@@ -899,219 +745,259 @@ export default function CrmPage() {
           </div>
         )}
 
-        {/* ================= VISTA SEGUIMIENTOS ================= */}
-        {vista === "seguimientos" && (
-          <>
-            <div className="card">
-              <div className="card-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <ClipboardList size={18} />
-                  Seguimientos
-                </span>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <select
-                    className="form-input"
-                    style={{ minWidth: 240 }}
-                    value={prospectoActivo?.id || ""}
-                    onChange={(e) => {
-                      const p = prospectos.find((x) => x.id === e.target.value);
-                      setProspectoActivo(p || null);
-                    }}
-                  >
-                    <option value="">Selecciona un prospecto…</option>
-                    {prospectos.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.nombreProspecto} — {p.nombreNegocio}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="btn btn-ghost" onClick={() => setVista("prospectos")}>
-                    <X size={16} />
-                  </button>
-                </div>
+        {/* ================= AGENDA ================= */}
+        {cargado && prospectos.length > 0 && vista === "agenda" && (
+          <div className="card">
+            <h2 className="card-title"><CalendarClock size={17} /> Próximas acciones</h2>
+            {agenda.length === 0 ? (
+              <div className="empty">
+                <div className="empty-icon">📅</div>
+                <p>No hay acciones programadas. Al registrar un seguimiento con fecha próxima, aparece aquí.</p>
               </div>
-
-              {!prospectoActivo ? (
-                <div className="empty">
-                  <div className="empty-icon">📝</div>
-                  <p>Selecciona un prospecto para ver o registrar seguimientos.</p>
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: "1rem" }}>
-                  {/* Info del prospecto */}
-                  <div
-                    style={{
-                      padding: "14px 16px",
-                      borderRadius: "12px",
-                      background: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.08)",
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-                      gap: "10px",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>Prospecto</div>
-                      <div style={{ fontWeight: 700 }}>{prospectoActivo.nombreProspecto}</div>
-                      <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>{prospectoActivo.cargoProspecto}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>Negocio</div>
-                      <div style={{ fontWeight: 700 }}>{prospectoActivo.nombreNegocio}</div>
-                      <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>{prospectoActivo.correo}</div>
-                      {prospectoActivo.productoInteres && <div style={{ fontSize: "13px", color: "var(--text-muted)", marginTop: 4 }}>Interés: {prospectoActivo.productoInteres}</div>}
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>Contactos</div>
-                      <div style={{ fontSize: "13px" }}>{prospectoActivo.contacto1 || "—"}</div>
-                      <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>{prospectoActivo.contacto2 || "—"}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>Ubicación</div>
-                      <div style={{ fontSize: "13px" }}>{prospectoActivo.municipio}, {prospectoActivo.estado}</div>
-                      <div style={{ marginTop: 4 }}>
-                        <span className={`badge ${ETAPA_BADGE[prospectoActivo.etapa]}`}>{ETAPA_LABEL[prospectoActivo.etapa]}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Formulario de seguimiento */}
-                  <form onSubmit={agregarSeguimiento}>
-                    <div style={{ fontWeight: 700, marginBottom: "0.75rem", display: "flex", alignItems: "center", gap: 8 }}>
-                      <MessageSquarePlus size={16} />
-                      Registrar nuevo seguimiento
-                    </div>
-                    <div
-                      className="form-grid"
-                      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}
-                    >
-                      <div className="form-group">
-                        <label className="form-label">Fecha de seguimiento</label>
-                        <input
-                          className="form-input"
-                          type="date"
-                          value={formSeg.fecha}
-                          onChange={(e) => setFormSeg((s) => ({ ...s, fecha: e.target.value }))}
-                          required
-                        />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Tipo de contacto</label>
-                        <select
-                          className="form-input"
-                          value={formSeg.tipo}
-                          onChange={(e) => setFormSeg((s) => ({ ...s, tipo: e.target.value as Seguimiento["tipo"] }))}
-                        >
-                          {TIPOS_SEGUIMIENTO.map((t) => (
-                            <option key={t} value={t}>
-                              {t.charAt(0).toUpperCase() + t.slice(1)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="form-group" style={{ gridColumn: "1 / -1" }}>
-                        <label className="form-label">Comentario / resultado</label>
-                        <textarea
-                          className="form-input"
-                          rows={2}
-                          value={formSeg.comentario}
-                          onChange={(e) => setFormSeg((s) => ({ ...s, comentario: e.target.value }))}
-                          placeholder="¿Qué se conversó, qué interés mostró, objeciones, etc.?"
-                          style={{ resize: "vertical" }}
-                          required
-                        />
-                      </div>
-                      <div className="form-group" style={{ gridColumn: "span 2" }}>
-                        <label className="form-label">Próxima acción</label>
-                        <input
-                          className="form-input"
-                          type="text"
-                          value={formSeg.proximaAccion}
-                          onChange={(e) => setFormSeg((s) => ({ ...s, proximaAccion: e.target.value }))}
-                          placeholder="Ej. Enviar cotización, llamar de nuevo, visitar planta…"
-                        />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Fecha próxima acción</label>
-                        <input
-                          className="form-input"
-                          type="date"
-                          value={formSeg.fechaProxima}
-                          onChange={(e) => setFormSeg((s) => ({ ...s, fechaProxima: e.target.value }))}
-                        />
-                      </div>
-                    </div>
-                    <div style={{ marginTop: "1rem" }}>
-                      <button type="submit" className="btn btn-primary">
-                        <Save size={16} />
-                        Guardar seguimiento
+            ) : (
+              (["vencida", "hoy", "proxima"] as const).map((estado) => {
+                const grupo = agenda.filter((item) => item.accion.estado === estado);
+                if (grupo.length === 0) return null;
+                return (
+                  <section key={estado} className="crm-agenda-grupo">
+                    <h3 className={`crm-agenda-titulo ${estado}`}>{estado === "vencida" ? "Vencidas" : estado === "hoy" ? "Para hoy" : "Próximas"} · {grupo.length}</h3>
+                    {grupo.map(({ p, accion }) => (
+                      <button key={p.id} type="button" className="crm-agenda-fila" onClick={() => abrirDetalle(p)}>
+                        <span className={`crm-agenda-fecha ${estado}`}>{fmtCorta(accion.fecha)}</span>
+                        <span className="crm-agenda-info">
+                          <strong>{p.nombreNegocio}</strong>
+                          <small>{accion.accion || "Sin acción descrita"} · {p.asesor}</small>
+                        </span>
+                        <span className="crm-etiqueta" style={{ "--etapa": ETAPA_COLOR[p.etapa] } as React.CSSProperties}>{ETAPA_LABEL[p.etapa]}</span>
                       </button>
-                    </div>
-                  </form>
-
-                  {/* Historial */}
-                  <div style={{ marginTop: "0.5rem" }}>
-                    <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <ClipboardList size={16} />
-                      Historial de seguimiento
-                    </div>
-                    {prospectoActivo.seguimientos.length === 0 ? (
-                      <div className="empty" style={{ padding: "1.5rem 1rem" }}>
-                        <div className="empty-icon">📝</div>
-                        <p>Aún no hay seguimientos para este prospecto.</p>
-                      </div>
-                    ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                        {prospectoActivo.seguimientos
-                          .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
-                          .map((s) => (
-                            <div
-                              key={s.id}
-                              style={{
-                                padding: "14px 16px",
-                                borderRadius: "12px",
-                                background: "rgba(255,255,255,0.04)",
-                                border: "1px solid rgba(255,255,255,0.08)",
-                                display: "grid",
-                                gridTemplateColumns: "1fr auto",
-                                gap: "12px",
-                                alignItems: "start",
-                              }}
-                            >
-                              <div>
-                                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
-                                  <span className="badge badge-blue">{s.tipo.toUpperCase()}</span>
-                                  <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>{fmtDate(s.fecha)}</span>
-                                  {s.fechaProxima && (
-                                    <span className="badge badge-orange">Próx: {fmtDate(s.fechaProxima)}</span>
-                                  )}
-                                </div>
-                                <div style={{ fontSize: "14px", lineHeight: 1.5 }}>{s.comentario}</div>
-                                {s.proximaAccion && (
-                                  <div style={{ fontSize: "13px", color: "var(--text-muted)", marginTop: 6 }}>
-                                    <strong>Próxima acción:</strong> {s.proximaAccion}
-                                  </div>
-                                )}
-                              </div>
-                              <button
-                                className="btn btn-danger"
-                                style={{ padding: "5px 8px" }}
-                                onClick={() => eliminarSeguimiento(s.id)}
-                                title="Eliminar seguimiento"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </>
+                    ))}
+                  </section>
+                );
+              })
+            )}
+          </div>
         )}
       </div>
+
+      {/* ================= PANEL DEL PROSPECTO ================= */}
+      {detalle && (
+        <div className="crm-capa" onClick={() => setDetalleId(null)}>
+          <aside
+            className="crm-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Prospecto ${detalle.nombreNegocio}`}
+            style={{ "--etapa": ETAPA_COLOR[detalle.etapa] } as React.CSSProperties}
+            onClick={(evento) => evento.stopPropagation()}
+          >
+            <header className="crm-panel-cabeza">
+              <div>
+                <span className="crm-etiqueta">{ETAPA_LABEL[detalle.etapa]}</span>
+                <h2>{detalle.nombreNegocio}</h2>
+                <p>{detalle.nombreProspecto}{detalle.cargoProspecto ? ` · ${detalle.cargoProspecto}` : ""}</p>
+              </div>
+              <button className="crm-cerrar" onClick={() => setDetalleId(null)} aria-label="Cerrar"><X size={18} /></button>
+            </header>
+
+            <div className="crm-panel-cuerpo">
+              <div className="crm-panel-botones">
+                <label className="crm-panel-etapa">
+                  Etapa
+                  {selectorEtapa(detalle, "form-input")}
+                </label>
+                <button className="btn btn-ghost" onClick={() => abrirEditar(detalle)}><Pencil size={15} /> Editar</button>
+                <button className="btn btn-danger" onClick={() => eliminarProspecto(detalle.id)} aria-label="Eliminar prospecto"><Trash2 size={15} /></button>
+              </div>
+
+              <div className="crm-contacto">
+                {soloDigitos(detalle.contacto1).length === 10 && (
+                  <>
+                    <a className="crm-contacto-boton" href={`tel:${soloDigitos(detalle.contacto1)}`}><Phone size={15} /> Llamar</a>
+                    <a className="crm-contacto-boton whatsapp" href={`https://wa.me/52${soloDigitos(detalle.contacto1)}`} target="_blank" rel="noreferrer"><MessageCircle size={15} /> WhatsApp</a>
+                  </>
+                )}
+                {detalle.correo && <a className="crm-contacto-boton" href={`mailto:${detalle.correo.toLowerCase()}`}><Mail size={15} /> Correo</a>}
+              </div>
+
+              <dl className="crm-datos">
+                <div><dt>Contactos</dt><dd>{detalle.contacto1 || "—"}{detalle.contacto2 && <small>{detalle.contacto2}</small>}</dd></div>
+                <div><dt>Correo</dt><dd>{detalle.correo || "—"}</dd></div>
+                <div><dt>Ubicación</dt><dd>{[detalle.municipio, detalle.estado].filter(Boolean).join(", ") || "—"}</dd></div>
+                <div><dt>Zona</dt><dd>{detalle.zona || "—"}</dd></div>
+                <div><dt>Asesor</dt><dd>{detalle.asesor}</dd></div>
+                <div><dt>Canal</dt><dd>{detalle.canal}</dd></div>
+                <div><dt>Capturado</dt><dd>{fmtDate(detalle.fecha)}</dd></div>
+                <div><dt>Producto de interés</dt><dd>{detalle.productoInteres || "—"}</dd></div>
+                {detalle.notas && <div className="ancho"><dt>Notas</dt><dd>{detalle.notas}</dd></div>}
+              </dl>
+
+              <form className="crm-seg-form" onSubmit={agregarSeguimiento}>
+                <h3><MessageSquarePlus size={16} /> Registrar seguimiento</h3>
+                <div className="crm-seg-campos">
+                  <div className="form-group">
+                    <label className="form-label">Fecha</label>
+                    <input className="form-input" type="date" value={formSeg.fecha} onChange={(e) => setFormSeg((s) => ({ ...s, fecha: e.target.value }))} required />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Tipo de contacto</label>
+                    <select className="form-input" value={formSeg.tipo} onChange={(e) => setFormSeg((s) => ({ ...s, tipo: e.target.value as Seguimiento["tipo"] }))}>
+                      {TIPOS_SEGUIMIENTO.map((t) => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group ancho">
+                    <label className="form-label">Comentario / resultado</label>
+                    <textarea className="form-input" rows={2} value={formSeg.comentario} onChange={(e) => setFormSeg((s) => ({ ...s, comentario: e.target.value }))} placeholder="¿Qué se conversó, qué interés mostró, objeciones, etc.?" style={{ resize: "vertical" }} required />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Próxima acción</label>
+                    <input className="form-input" type="text" value={formSeg.proximaAccion} onChange={(e) => setFormSeg((s) => ({ ...s, proximaAccion: e.target.value }))} placeholder="Ej. Enviar cotización" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Fecha próxima acción</label>
+                    <input className="form-input" type="date" value={formSeg.fechaProxima} onChange={(e) => setFormSeg((s) => ({ ...s, fechaProxima: e.target.value }))} />
+                  </div>
+                </div>
+                <button type="submit" className="btn btn-primary"><Save size={16} /> Guardar seguimiento</button>
+              </form>
+
+              <section>
+                <h3 className="crm-subtitulo"><ClipboardList size={16} /> Historial · {detalle.seguimientos.length}</h3>
+                {detalle.seguimientos.length === 0 ? (
+                  <p className="page-subtitle">Aún no hay seguimientos para este prospecto.</p>
+                ) : (
+                  <ol className="crm-historial">
+                    {[...detalle.seguimientos].sort((a, b) => b.fecha.localeCompare(a.fecha)).map((s) => (
+                      <li key={s.id}>
+                        <div className="crm-historial-cabeza">
+                          <span className="crm-historial-tipo">{s.tipo}</span>
+                          <span>{fmtDate(s.fecha)}</span>
+                          {s.fechaProxima && <span className="crm-historial-prox">Próx: {fmtDate(s.fechaProxima)}</span>}
+                          <button className="crm-historial-borrar" onClick={() => eliminarSeguimiento(s.id)} aria-label="Eliminar seguimiento" title="Eliminar seguimiento"><Trash2 size={13} /></button>
+                        </div>
+                        <p>{s.comentario}</p>
+                        {s.proximaAccion && <small><strong>Próxima acción:</strong> {s.proximaAccion}</small>}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ================= CAPTURA / EDICIÓN ================= */}
+      {formAbierto && (
+        <div className="crm-capa centrada" onClick={cerrarFormulario}>
+          <div className="crm-modal" role="dialog" aria-modal="true" aria-label={editando ? "Editar prospecto" : "Nuevo prospecto"} onClick={(evento) => evento.stopPropagation()}>
+            <header className="crm-modal-cabeza">
+              <h2><Contact size={18} /> {editando ? "Editar prospecto" : "Nueva captura de prospecto"}</h2>
+              <button className="crm-cerrar" onClick={cerrarFormulario} aria-label="Cerrar"><X size={18} /></button>
+            </header>
+            <form onSubmit={guardarProspecto} className="crm-modal-cuerpo">
+              <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
+                <div className="form-group">
+                  <label className="form-label"><CalendarDays size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Fecha de captura</label>
+                  <input className="form-input" type="date" name="fecha" value={form.fecha} onChange={handleChange} required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label"><UserCircle size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Asesor</label>
+                  <select className="form-input" name="asesor" value={form.asesor} onChange={handleChange}>
+                    {ASESORES.map((a) => <option key={a}>{a}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Canal o medio</label>
+                  <select className="form-input" name="canal" value={form.canal} onChange={handleChange}>
+                    {CANALES.map((c) => <option key={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Zona comercial</label>
+                  <select className="form-input" name="zona" value={form.zona} onChange={handleChange}>
+                    {OXDA_ZONES.filter((item) => item !== "TODAS").map((item) => <option key={item}>{item}</option>)}
+                  </select>
+                </div>
+                <div className="form-group crm-doble">
+                  <label className="form-label">Nombre del prospecto</label>
+                  <input className="form-input" type="text" name="nombreProspecto" value={form.nombreProspecto} onChange={handleChange} placeholder="Ej. Juan Pérez" required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Cargo del prospecto</label>
+                  <input className="form-input" type="text" name="cargoProspecto" value={form.cargoProspecto} onChange={handleChange} placeholder="Ej. Gerente de compras" />
+                </div>
+                <div className="form-group crm-doble">
+                  <label className="form-label"><Store size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Nombre del negocio</label>
+                  <input className="form-input" type="text" name="nombreNegocio" value={form.nombreNegocio} onChange={handleChange} placeholder="Ej. Cremería Los Altos" required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label"><MapPin size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Municipio</label>
+                  <input className="form-input" type="text" name="municipio" value={form.municipio} onChange={handleChange} placeholder="Ej. Guadalajara" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Estado</label>
+                  <input className="form-input" type="text" name="estado" value={form.estado} onChange={handleChange} placeholder="Ej. Jalisco" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label"><Phone size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Contacto 1</label>
+                  <input className="form-input" type="tel" name="contacto1" value={form.contacto1} onChange={handleChange} placeholder="10 dígitos · obligatorio" minLength={10} maxLength={14} required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Contacto 2</label>
+                  <input className="form-input" type="tel" name="contacto2" value={form.contacto2} onChange={handleChange} placeholder="Teléfono alternativo" />
+                </div>
+                <div className="form-group crm-doble">
+                  <label className="form-label">Correo electrónico</label>
+                  <input className="form-input" type="email" name="correo" value={form.correo} onChange={handleChange} placeholder="correo@negocio.com" />
+                </div>
+                <div className="form-group crm-doble">
+                  <label className="form-label">Producto de interés · catálogo vigente</label>
+                  <BuscadorOpciones
+                    ariaLabel="Producto de interés"
+                    permitirVacio
+                    disabled={catalogLoading || catalogProducts.length === 0}
+                    placeholder={catalogLoading
+                      ? "Cargando catálogo…"
+                      : !form.productoInteresId && form.productoInteres
+                        ? `Anterior: ${form.productoInteres}`
+                        : "Buscar producto por nombre o código…"}
+                    valor={form.productoInteresId ?? ""}
+                    alCambiar={(productoInteresId) => setForm((actual) => ({ ...actual, productoInteresId }))}
+                    opciones={catalogProducts.map((producto) => ({ valor: String(producto.id), etiqueta: `${producto.code} · ${producto.product}` }))}
+                  />
+                  {!catalogLoading && catalogProducts.length === 0 && (
+                    <small style={{ color: "var(--danger)" }}>No hay productos activos en el catálogo de precios.</small>
+                  )}
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Etapa actual</label>
+                  <select className="form-input" name="etapa" value={form.etapa} onChange={handleChange}>
+                    {ETAPAS.map((e) => <option key={e} value={e}>{ETAPA_LABEL[e]}</option>)}
+                  </select>
+                </div>
+                <div className="form-group" style={{ gridColumn: "1 / -1" }}>
+                  <label className="form-label">Notas adicionales</label>
+                  <textarea className="form-input" name="notas" rows={3} value={form.notas} onChange={handleChange} placeholder="Observaciones, referencias, ubicación, etc." style={{ resize: "vertical" }} />
+                </div>
+              </div>
+              <div className="crm-modal-pie">
+                <button type="button" className="btn btn-ghost" onClick={resetForm}><X size={16} /> Limpiar</button>
+                <button type="submit" className="btn btn-primary"><Save size={16} /> {editando ? "Guardar cambios" : "Guardar prospecto"}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= AVISOS ================= */}
+      {aviso && (
+        <div className={`crm-aviso ${aviso.tipo}`} role="status">
+          <span>{aviso.text}</span>
+          {aviso.deshacer && (
+            <button type="button" onClick={() => { const accion = aviso.deshacer; setAviso(null); accion?.(); }}>Deshacer</button>
+          )}
+        </div>
+      )}
     </>
   );
 }

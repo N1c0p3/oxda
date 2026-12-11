@@ -1,6 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { borrarFilas, cerrarTabla, guardarFilas, registrarInventario, registrarLatido, tablaVigente } from "@/lib/contpaqi/store";
+import {
+  borrarFilas,
+  cerrarTabla,
+  espacioUsadoMb,
+  sumarEspacioEstimado,
+  guardarFilas,
+  LIMITE_MB,
+  registrarInventario,
+  registrarLatido,
+  registrarResumen,
+  tablasPedidas,
+  tablaVigente,
+} from "@/lib/contpaqi/store";
 import { secretosIguales } from "@/lib/telegram/admin";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +52,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    // Vuelta normal: solo lee qué tablas copiar, sin escribir nada.
+    if (peticion.accion === "configuracion") {
+      return NextResponse.json({ tablas: await tablasPedidas() });
+    }
+
+    // Cierre de vuelta: estado del equipo y de las tablas que cambiaron, en una sola llamada.
+    if (peticion.accion === "resumen") {
+      const tablas = Array.isArray(peticion.tablas) ? peticion.tablas.slice(0, 5_000) : [];
+      await registrarResumen({
+        equipo: peticion.equipo,
+        version: peticion.version,
+        administrador: peticion.administrador,
+        error: typeof peticion.error === "string" ? peticion.error.slice(0, 500) : null,
+        duracionSegundos: peticion.duracionSegundos,
+        ...(Array.isArray(peticion.sinAcceso) ? { sinAcceso: peticion.sinAcceso } : {}),
+        tablas,
+      });
+      return NextResponse.json({ ok: true });
+    }
+
     if (peticion.accion === "inventario") {
       if (!Array.isArray(peticion.tablas)) return NextResponse.json({ error: "Faltan tablas" }, { status: 400 });
       await registrarLatido({
@@ -71,7 +103,13 @@ export async function POST(request: NextRequest) {
           typeof fila === "object" && fila !== null && texto((fila as { llave?: unknown }).llave) !== null
           && typeof (fila as { datos?: unknown }).datos === "object");
         if (!validas) return NextResponse.json({ error: "Filas no válidas" }, { status: 400 });
-        return NextResponse.json({ guardadas: await guardarFilas(base, tabla, filas as Array<{ llave: string; datos: unknown }>) });
+        const usado = await espacioUsadoMb();
+        if (usado >= LIMITE_MB) {
+          return NextResponse.json({ error: `Se alcanzó el límite de espacio para CONTPAQi (${usado} de ${LIMITE_MB} MB)` }, { status: 413 });
+        }
+        const guardadas = await guardarFilas(base, tabla, filas as Array<{ llave: string; datos: unknown }>);
+        sumarEspacioEstimado(Number(request.headers.get("content-length")) || 0);
+        return NextResponse.json({ guardadas });
       }
       const llaves = peticion.llaves;
       if (!Array.isArray(llaves) || llaves.length > MAX_FILAS || !llaves.every((llave) => texto(llave) !== null)) {

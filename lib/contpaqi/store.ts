@@ -36,6 +36,37 @@ function exigir<T>(resultado: { data: T; error: { message: string } | null }) {
 
 /* ---------- Programa puente ---------- */
 
+/** Tope de espacio para la copia de CONTPAQi, para no llenar la base de Supabase. */
+export const LIMITE_MB = Number(process.env.CONTPAQI_LIMITE_MB) || 200;
+
+let espacioCache: { mb: number; hasta: number } | null = null;
+
+/**
+ * Tamaño de la copia. Se mide en la base como mucho una vez por minuto en cada instancia y,
+ * entre mediciones, se suma lo recibido para que el límite frene a tiempo en copias grandes.
+ */
+export async function espacioUsadoMb(fresco = false) {
+  if (!fresco && espacioCache && espacioCache.hasta > Date.now()) return espacioCache.mb;
+  const resultado = await adminClient().rpc("contpaqi_espacio_mb");
+  const mb = Number(exigir(resultado)) || 0;
+  espacioCache = { mb, hasta: Date.now() + 60_000 };
+  return mb;
+}
+
+/** En Postgres, JSONB más índices ocupa más o menos 1.5 veces el JSON recibido. */
+export function sumarEspacioEstimado(bytes: number) {
+  if (espacioCache) espacioCache.mb += (bytes * 1.5) / 1_048_576;
+}
+
+export async function tablasPedidas() {
+  const resultado = await adminClient().rpc("contpaqi_tablas_pedidas");
+  return exigir(resultado) as Array<{ base: string; tabla: string; generacion: number }>;
+}
+
+export async function registrarResumen(datos: Record<string, unknown>) {
+  exigir(await adminClient().rpc("contpaqi_resumen", { p: datos }));
+}
+
 export async function registrarInventario(tablas: unknown[]) {
   const resultado = await adminClient().rpc("contpaqi_registrar_inventario", { p_tablas: tablas });
   return exigir(resultado) as Array<{ base: string; tabla: string; generacion: number }>;
@@ -88,6 +119,7 @@ export async function leerPanel() {
   return {
     agente: exigir(agente) as AgenteContpaqi | null,
     tablas: exigir(tablas) as unknown as TablaContpaqi[],
+    espacio: { usadoMb: await espacioUsadoMb(true), limiteMb: LIMITE_MB },
   };
 }
 

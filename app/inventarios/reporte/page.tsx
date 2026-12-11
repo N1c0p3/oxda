@@ -16,6 +16,7 @@ import {
   Warehouse,
 } from "lucide-react";
 import { AreaChartComponent, BarChartComponent, ChartCard, PieChartComponent, StatCard } from "@/components/charts";
+import BuscadorOpciones from "@/components/buscador-opciones";
 import { useZone } from "@/components/zone-filter";
 import { inventoryStatus } from "@/lib/oxda-business-rules";
 
@@ -123,6 +124,18 @@ export default function InventoryCenterPage() {
   const totalUnits = zoneProducts.reduce((sum, item) => sum + item.units, 0);
   const totalValue = zoneProducts.reduce((sum, item) => sum + item.units * item.costBox, 0);
   const totalTransit = zoneProducts.reduce((sum, item) => sum + item.inTransit, 0);
+  // Un producto puede estar en varios almacenes; el movimiento se registra por código.
+  const opcionesMovimiento = useMemo(() => {
+    const porCodigo = new Map<string, { product: string; almacenes: string[] }>();
+    for (const item of products) {
+      if (zone !== "TODAS" && item.zone !== zone) continue;
+      const actual = porCodigo.get(item.code) ?? { product: item.product, almacenes: [] };
+      if (!actual.almacenes.includes(item.warehouse)) actual.almacenes.push(item.warehouse);
+      porCodigo.set(item.code, actual);
+    }
+    return [...porCodigo].map(([code, item]) => ({ valor: code, etiqueta: `${code} · ${item.product}`, detalle: item.almacenes.join(", ") }));
+  }, [products, zone]);
+
   const productSummaries = useMemo(() => {
     const summaries = new Map<string, {
       code: string;
@@ -333,7 +346,7 @@ export default function InventoryCenterPage() {
             <div className="form-grid">
               <div className="form-group"><label className="form-label">Fecha</label><input required className="form-input" type="date" value={movementForm.date} onChange={(event) => setMovementForm({ ...movementForm, date: event.target.value })} /></div>
               <div className="form-group"><label className="form-label">Tipo</label><select className="form-input" value={movementForm.type} onChange={(event) => setMovementForm({ ...movementForm, type: event.target.value as InventoryMovement["type"] })}>{["Entrada", "Salida", "Transferencia", "Ajuste"].map((item) => <option key={item}>{item}</option>)}</select></div>
-              <div className="form-group"><label className="form-label">Producto</label><select className="form-input" value={movementForm.code} onChange={(event) => setMovementForm({ ...movementForm, code: event.target.value })}>{products.filter((item) => zone === "TODAS" || item.zone === zone).map((item) => <option key={productRowKey(item)} value={item.code}>{item.code} · {item.product} · {item.warehouse}</option>)}</select></div>
+              <div className="form-group"><label className="form-label">Producto</label><BuscadorOpciones ariaLabel="Producto del movimiento" required valor={movementForm.code} alCambiar={(code) => setMovementForm({ ...movementForm, code })} opciones={opcionesMovimiento} /></div>
               <div className="form-group"><label className="form-label">Cajas / unidades</label><input required className="form-input" type="number" value={movementForm.units} onChange={(event) => setMovementForm({ ...movementForm, units: event.target.value })} /></div>
               <div className="form-group"><label className="form-label">Referencia / motivo</label><input required className="form-input" value={movementForm.reference} onChange={(event) => setMovementForm({ ...movementForm, reference: event.target.value.toUpperCase() })} /></div>
             </div>
@@ -357,7 +370,7 @@ export default function InventoryCenterPage() {
         <div style={{ display: "grid", gridTemplateColumns: "minmax(320px,1fr) minmax(0,2fr)", gap: 18 }}>
           <div className="card">
             <h2 className="card-title">Calculadora de stock ideal por producto</h2>
-            <div className="form-group"><label className="form-label">Código / producto</label><select className="form-input" value={selected.code} onChange={(event) => setSelectedCode(event.target.value)}>{productSummaries.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.product}</option>)}</select></div>
+            <div className="form-group"><label className="form-label">Código / producto</label><BuscadorOpciones ariaLabel="Código o producto" valor={selected.code} alCambiar={(code) => code && setSelectedCode(code)} opciones={productSummaries.map((item) => ({ valor: item.code, etiqueta: `${item.code} · ${item.product}` }))} /></div>
             <div className="form-group"><label className="form-label">Meta de cobertura (meses)</label><input className="form-input" type="number" min={0.1} step={0.1} value={targetMonths} onChange={(event) => setTargetMonths(Number(event.target.value))} /></div>
             <div className="kpi-card blue"><div className="kpi-label">Stock ideal</div><div className="kpi-value">{number(idealStock)}</div><div className="kpi-unit">demanda mensual × cobertura objetivo</div></div>
             <p><strong>Costo de reposición por caja:</strong> {money(selected.costBox)}</p>

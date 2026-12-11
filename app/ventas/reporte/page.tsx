@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { AreaChartComponent, BarChartComponent, ChartCard, StatCard } from "@/components/charts";
+import BuscadorOpciones from "@/components/buscador-opciones";
 import { OXDA_ZONES, useZone } from "@/components/zone-filter";
 
 type ProductDetail = {
@@ -298,11 +299,23 @@ export default function SalesReportPage() {
                       <option value="customer">Por cliente</option>
                       <option value="zone">Por zona</option>
                     </select>
-                    {trendDimension !== "total" && (
+                    {trendDimension === "zone" && (
                       <select className="form-input" value={trendKey} onChange={(event) => setTrendKey(event.target.value)}>
-                        <option value="">Selecciona {trendDimension === "product" ? "producto" : trendDimension === "customer" ? "cliente" : "zona"}…</option>
+                        <option value="">Selecciona zona…</option>
                         {trendOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                       </select>
+                    )}
+                    {(trendDimension === "product" || trendDimension === "customer") && (
+                      <div style={{ flex: "1 1 260px" }}>
+                        <BuscadorOpciones
+                          ariaLabel={trendDimension === "product" ? "Producto de la tendencia" : "Cliente de la tendencia"}
+                          placeholder={trendDimension === "product" ? "Buscar producto por nombre o código…" : "Buscar cliente por nombre o código…"}
+                          permitirVacio
+                          valor={trendKey}
+                          alCambiar={setTrendKey}
+                          opciones={trendOptions.map((item) => ({ valor: item.value, etiqueta: item.label }))}
+                        />
+                      </div>
                     )}
                   </div>
                   <AreaChartComponent data={analytics.trend} dataKeys={[{ key: "sale", name: "Venta", color: "#003087" }]} xAxisKey="month" height={290} />

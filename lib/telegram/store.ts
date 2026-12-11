@@ -301,7 +301,10 @@ export async function registrarUpdate(updateId: number) {
   const { error } = await cliente.from("telegram_updates").insert({ update_id: updateId });
   if (error?.code === "23505") return false;
   if (error) throw new Error(error.message);
-  const haceUnaSemana = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  await cliente.from("telegram_updates").delete().lt("created_at", haceUnaSemana);
+  // La limpieza corre en uno de cada 50 mensajes para no escribir de más en cada uno.
+  if (Math.random() < 0.02) {
+    const haceUnaSemana = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    await cliente.from("telegram_updates").delete().lt("created_at", haceUnaSemana);
+  }
   return true;
 }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace OxdaContpaqi;
 
@@ -18,30 +19,48 @@ public sealed class Sincronizador(IFuente fuente, Oxda oxda)
         var reloj = Stopwatch.StartNew();
         string? error = null;
         var administrador = false;
+        var completo = false;
+        List<string> sinAcceso = [];
+        var resultados = new List<ResultadoTabla>();
         try
         {
             administrador = fuente.EsAdministrador();
-            var bases = fuente.Inventario(out var sinAcceso);
+            var bases = fuente.Inventario(out sinAcceso);
             var tablas = bases.SelectMany(baseDatos => baseDatos.Tablas).ToList();
             Registro.Info($"Inventario: {bases.Count} bases, {tablas.Count} tablas, {sinAcceso.Count} sin permiso.");
 
-            var respuesta = oxda.Enviar(JsonSerializer.Serialize(new
-            {
-                accion = "inventario",
-                equipo = Environment.MachineName,
-                version = Programa.Version,
-                administrador,
-                sinAcceso,
-                tablas,
-            }, Json));
+            // El inventario completo solo viaja si cambió la estructura o cada 6 horas; si no,
+            // basta con preguntar qué tablas copiar.
+            var huella = Inventario.Huella(tablas);
+            completo = Inventario.TocaCompleto(huella);
+            var respuesta = completo
+                ? oxda.Enviar(JsonSerializer.Serialize(new
+                {
+                    accion = "inventario",
+                    equipo = Environment.MachineName,
+                    version = Programa.Version,
+                    administrador,
+                    sinAcceso,
+                    tablas,
+                }, Json))
+                : oxda.Enviar("""{"accion":"configuracion"}""");
+            if (completo) Inventario.Guardar(huella);
             var porSincronizar = respuesta?["tablas"].Deserialize<List<TablaPorSincronizar>>() ?? [];
             Registro.Info($"OXDA pidió {porSincronizar.Count} tablas.");
 
             var indice = tablas.ToDictionary(tabla => (tabla.Base, tabla.Clave));
             foreach (var pedida in porSincronizar)
             {
-                if (indice.TryGetValue((pedida.Base, pedida.Tabla), out var tabla)) SincronizarTabla(tabla, pedida.Generacion);
+                if (!indice.TryGetValue((pedida.Base, pedida.Tabla), out var tabla)) continue;
+                var resultado = SincronizarTabla(tabla, pedida.Generacion);
+                // Solo viaja lo que cambió o falló; en la vuelta completa, todo, para refrescar conteos.
+                if (resultado is not null && (completo || resultado.Cambios || resultado.Error is not null)) resultados.Add(resultado);
             }
+        }
+        catch (LimiteAlcanzado limite)
+        {
+            error = limite.Message;
+            Registro.Info(limite.Message);
         }
         catch (Exception fallo)
         {
@@ -53,13 +72,15 @@ public sealed class Sincronizador(IFuente fuente, Oxda oxda)
         {
             oxda.Enviar(JsonSerializer.Serialize(new
             {
-                accion = "latido",
+                accion = "resumen",
                 equipo = Environment.MachineName,
                 version = Programa.Version,
                 administrador,
                 error,
                 duracionSegundos = (int)reloj.Elapsed.TotalSeconds,
-            }, Json));
+                sinAcceso = completo ? sinAcceso : null,
+                tablas = resultados,
+            }, new JsonSerializerOptions(Json) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
         }
         catch (Exception fallo)
         {
@@ -68,7 +89,7 @@ public sealed class Sincronizador(IFuente fuente, Oxda oxda)
         Registro.Info($"Terminado en {reloj.Elapsed.TotalSeconds:0} s.");
     }
 
-    private void SincronizarTabla(Tabla tabla, int generacion)
+    private ResultadoTabla? SincronizarTabla(Tabla tabla, int generacion)
     {
         var estado = Estado.Cargar(tabla, generacion);
         var vistas = new HashSet<string>(StringComparer.Ordinal);
@@ -108,26 +129,26 @@ public sealed class Sincronizador(IFuente fuente, Oxda oxda)
             }
 
             estado.Guardar();
-            oxda.Enviar(JsonSerializer.Serialize(new { accion = "fin", @base = tabla.Base, tabla = tabla.Clave, filas }, Json));
             if (enviadas > 0 || borradas.Count > 0) Registro.Info($"{tabla.Base}.{tabla.Clave}: {enviadas} nuevas o cambiadas, {borradas.Count} borradas.");
+            return new ResultadoTabla(tabla.Base, tabla.Clave, filas, enviadas > 0 || borradas.Count > 0, null);
         }
         catch (OxdaError fallo) when (fallo.Estatus == 409)
         {
             // Dirección la desactivó o pidió reenviarla mientras corría; la próxima vuelta empieza limpia.
             Registro.Info($"{tabla.Base}.{tabla.Clave}: cambió en OXDA durante el envío, se retoma en la próxima vuelta.");
+            return null;
+        }
+        catch (OxdaError fallo) when (fallo.Estatus == 413)
+        {
+            // Lo ya enviado queda registrado; nada más se envía hasta que haya espacio.
+            estado.Guardar();
+            throw new LimiteAlcanzado(fallo.Message);
         }
         catch (Exception fallo)
         {
             estado.Guardar();
             Registro.Error($"{tabla.Base}.{tabla.Clave}", fallo);
-            try
-            {
-                oxda.Enviar(JsonSerializer.Serialize(new { accion = "fin", @base = tabla.Base, tabla = tabla.Clave, filas, error = fallo.Message }, Json));
-            }
-            catch (Exception)
-            {
-                // El latido final reporta el problema general.
-            }
+            return new ResultadoTabla(tabla.Base, tabla.Clave, filas, false, fallo.Message);
         }
     }
 
@@ -154,6 +175,41 @@ public sealed class Sincronizador(IFuente fuente, Oxda oxda)
             escritor.WriteEndObject();
         }
         return Encoding.UTF8.GetString(memoria.ToArray());
+    }
+}
+
+public sealed record ResultadoTabla(
+    [property: JsonPropertyName("base")] string Base,
+    [property: JsonPropertyName("tabla")] string Tabla,
+    [property: JsonPropertyName("filas")] int Filas,
+    [property: JsonIgnore] bool Cambios,
+    [property: JsonPropertyName("error")] string? Error);
+
+public sealed class LimiteAlcanzado(string mensaje) : Exception(mensaje);
+
+/// <summary>Recuerda cuándo se envió el inventario completo y con qué estructura.</summary>
+public static class Inventario
+{
+    private static readonly TimeSpan Vigencia = TimeSpan.FromHours(6);
+    private static string Archivo => Path.Combine(Configuracion.Carpeta, "estado", "inventario.txt");
+
+    // Solo la estructura: los conteos de filas cambian todo el día y no justifican reenviarlo.
+    public static string Huella(IEnumerable<Tabla> tablas) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
+            tablas.Select(tabla => new { tabla.Base, tabla.Clave, tabla.Producto, tabla.Columnas, tabla.Llave })))));
+
+    public static bool TocaCompleto(string huella)
+    {
+        if (!File.Exists(Archivo)) return true;
+        var partes = File.ReadAllText(Archivo).Split('\t');
+        return partes.Length != 2 || partes[0] != huella
+            || !long.TryParse(partes[1], out var ticks) || DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc) > Vigencia;
+    }
+
+    public static void Guardar(string huella)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Archivo)!);
+        File.WriteAllText(Archivo, $"{huella}\t{DateTime.UtcNow.Ticks}");
     }
 }
 

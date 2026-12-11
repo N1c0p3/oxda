@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import BuscadorOpciones from "@/components/buscador-opciones";
 import { useZone } from "@/components/zone-filter";
 
 type PedidoItem = { productoId: number; productoCodigo?: string; productoNombre?: string; cantidad: number; kgCaja?: number; precioUnitario: number };
@@ -309,12 +310,18 @@ export default function VentasPage() {
             <div className="form-grid" style={{ marginBottom: "1rem" }}>
               <div className="form-group">
                 <label className="form-label">Cliente · ID anexo</label>
-                <select className="form-input" value={form.clienteId} onChange={(event) => selectCustomer(event.target.value)} required>
-                  <option value="">Selecciona un cliente…</option>
-                  {catalogs.customers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>{customer.label}</option>
-                  ))}
-                </select>
+                <BuscadorOpciones
+                  ariaLabel="Cliente"
+                  placeholder="Buscar cliente por nombre o ID…"
+                  required
+                  valor={form.clienteId}
+                  alCambiar={selectCustomer}
+                  opciones={catalogs.customers.map((customer) => ({
+                    valor: String(customer.id),
+                    etiqueta: customer.label,
+                    detalle: [customer.zone, customer.seller].filter(Boolean).join(" · "),
+                  }))}
+                />
                 {selectedCustomer && <small className="page-subtitle">{selectedCustomer.zone} · {selectedCustomer.seller || "Sin ejecutivo"}</small>}
               </div>
               <div className="form-group">
@@ -332,14 +339,21 @@ export default function VentasPage() {
             </div>
             {items.map((it, i) => (
               <div key={i} style={{ display: "flex", gap: ".6rem", alignItems: "flex-end", marginBottom: ".6rem", flexWrap: "wrap" }}>
-                <div className="form-group" style={{ flex: "1 1 100px" }}>
+                <div className="form-group" style={{ flex: "3 1 260px" }}>
                   {i === 0 && <label className="form-label">Producto</label>}
-                  <select className="form-input" value={it.productoId} onChange={(event) => selectProduct(i, event.target.value)} required>
-                    <option value="">Selecciona un producto…</option>
-                    {catalogs.products.map((product) => (
-                      <option key={product.id} value={product.id}>{product.label}</option>
-                    ))}
-                  </select>
+                  <BuscadorOpciones
+                    ariaLabel={`Producto ${i + 1}`}
+                    placeholder="Buscar producto por nombre o código…"
+                    required
+                    valor={it.productoId}
+                    alCambiar={(productId) => selectProduct(i, productId)}
+                    opciones={catalogs.products.map((product) => ({
+                      valor: String(product.id),
+                      etiqueta: product.label,
+                      detalle: `${product.kgBox} kg por ${product.salesUnit.toLowerCase()}${product.vulpesCode ? ` · Vulpes ${product.vulpesCode}` : ""}`,
+                      busqueda: product.vulpesCode,
+                    }))}
+                  />
                 </div>
                 <div className="form-group" style={{ flex: "1 1 110px" }}>
                   {i === 0 && <label className="form-label">Cantidad (cajas)</label>}
