@@ -174,7 +174,7 @@ export default function DashboardPage() {
       {!loading && data && profile.id === "direccion" && (
         <>
           <section className="card" style={{ marginBottom: 18, padding: 18, background: "linear-gradient(120deg,rgba(0,48,135,.34),rgba(0,160,227,.12))" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(220px,1fr) minmax(280px,2fr)", gap: 22, alignItems: "center" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 22, alignItems: "center" }}>
               <div>
                 <p className="kpi-label">Venta vs presupuesto · {zone}</p>
                 <p style={{ fontSize: "clamp(2rem,5vw,3.8rem)", lineHeight: 1, fontWeight: 850, margin: "8px 0" }}>
@@ -310,7 +310,7 @@ export default function DashboardPage() {
       {!loading && data && profile.id === "ventas" && (
         <>
           <section className="card" style={{ marginBottom: 18, padding: 18, background: "linear-gradient(120deg,rgba(0,48,135,.34),rgba(0,160,227,.12))" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(220px,1fr) minmax(280px,2fr)", gap: 22, alignItems: "center" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 22, alignItems: "center" }}>
               <div>
                 <p className="kpi-label">Cumplimiento de venta · {zone}</p>
                 <p style={{ fontSize: "clamp(2rem,5vw,3.8rem)", lineHeight: 1, fontWeight: 850, margin: "8px 0" }}>

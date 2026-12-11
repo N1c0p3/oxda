@@ -281,7 +281,7 @@ export default function SalesReportPage() {
         <>
           {view === "resumen" && (
             <>
-              <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 14, marginBottom: 20 }}>
+              <section className="kpis-tres">
                 <StatCard title="Venta neta" value={money(analytics.kpis.sale)} subtitle={periodLabel || ""} trend={`${number(analytics.kpis.units)} unidades`} trendUp icon={<TrendingUp size={19} color="#60a5fa" />} color="blue" />
                 <StatCard title="Presupuesto / meta" value={analytics.kpis.budget ? money(analytics.kpis.budget) : "Sin meta"} subtitle={analytics.kpis.achievementPct === null ? "No configurado para la zona" : `${analytics.kpis.achievementPct.toFixed(1)}% · venta comparable ${money(analytics.kpis.budgetComparableSale)}`} trend={analytics.kpis.achievementPct !== null && analytics.kpis.achievementPct >= 100 ? "Meta alcanzada" : "Meta en curso"} trendUp={(analytics.kpis.achievementPct ?? 0) >= 100} icon={<BarChart3 size={19} color="#f59e0b" />} color="orange" />
                 <StatCard title="Costo" value={money(analytics.kpis.cost)} subtitle="Costo total facturado" trend="Base para margen" trendUp icon={<Package size={19} color="#8b5cf6" />} color="purple" />

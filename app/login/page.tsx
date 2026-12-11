@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { LogIn } from "lucide-react";
+import { Boxes, Handshake, LogIn, ShieldCheck } from "lucide-react";
+import MaggieLogo from "@/components/maggie-logo";
 
 function destinoSeguro() {
   const destino = new URLSearchParams(window.location.search).get("next");
@@ -34,15 +35,29 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="profile-select-page">
-      <form className="profile-select-panel login-panel" onSubmit={entrar}>
-        <div className="profile-select-brand">OXDA</div>
-        <p className="profile-select-eyebrow">Sistema de Gestión</p>
+    <main className="acceso">
+      <section className="acceso-marca" aria-label="OXDA">
+        <div className="acceso-logo"><span>OX</span> OXDA</div>
+        <div>
+          <p className="acceso-eyebrow">Sistema de Gestión</p>
+          <h2>Toda la operación en un solo lugar.</h2>
+          <ul className="acceso-puntos">
+            <li><Boxes size={18} aria-hidden="true" /> Inventarios, logística y producción</li>
+            <li><Handshake size={18} aria-hidden="true" /> Ventas, cartera y prospectos</li>
+            <li><MaggieLogo size={18} aria-hidden="true" /> Maggie, tu asistente en Telegram</li>
+          </ul>
+        </div>
+        <p className="acceso-pie"><ShieldCheck size={15} aria-hidden="true" /> Acceso personal: cada quien ve lo de su área.</p>
+      </section>
+
+      <form className="acceso-formulario" onSubmit={entrar}>
+        <p className="acceso-eyebrow">Bienvenido</p>
         <h1>Inicia sesión</h1>
+        <p className="acceso-ayuda">Entra con el usuario y la contraseña que te dio Dirección.</p>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         <div className="form-group">
           <label className="form-label" htmlFor="login-usuario">Usuario</label>
-          <input id="login-usuario" className="form-input" autoComplete="username" autoCapitalize="none" autoFocus required value={usuario} onChange={(evento) => setUsuario(evento.target.value)} />
+          <input id="login-usuario" className="form-input" autoComplete="username" autoCapitalize="none" autoFocus required value={usuario} onChange={(evento) => setUsuario(evento.target.value)} placeholder="Por ejemplo: gama" />
         </div>
         <div className="form-group">
           <label className="form-label" htmlFor="login-password">Contraseña</label>

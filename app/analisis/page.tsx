@@ -54,63 +54,22 @@ export default function AnalisisPage() {
   }, []);
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1600px", margin: "0 auto" }}>
-      {/* Header */}
-      <header style={{ marginBottom: "28px" }}>
-        <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-        }}>
-          <div>
-            <h1 style={{
-              fontSize: "28px",
-              fontWeight: 800,
-              color: "#fff",
-              margin: "0 0 6px 0",
-            }}>
-              Análisis Avanzado
-            </h1>
-            <p style={{ color: "rgba(255,255,255,0.5)", fontSize: "14px", margin: 0 }}>
-              Análisis de tendencias, proyecciones y eficiencia operativa
-            </p>
-          </div>
-          
-          <div style={{ display: "flex", gap: "10px" }}>
-            <select
-              value={periodoAnalisis}
-              onChange={(e) => setPeriodoAnalisis(e.target.value)}
-              style={{
-                padding: "10px 16px",
-                background: "rgba(0,48,135,0.15)",
-                border: "1px solid rgba(0,48,135,0.3)",
-                borderRadius: "10px",
-                color: "#60a5fa",
-                fontSize: "13px",
-                fontWeight: 600,
-              }}
-            >
-              <option value="semanal">Semanal</option>
-              <option value="mensual">Mensual</option>
-              <option value="trimestral">Trimestral</option>
-            </select>
-            <button style={{
-              padding: "10px 16px",
-              background: "rgba(0,48,135,0.15)",
-              border: "1px solid rgba(0,48,135,0.3)",
-              borderRadius: "10px",
-              color: "#60a5fa",
-              fontSize: "13px",
-              fontWeight: 600,
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-            }}>
-              <Download size={16} />
-              Exportar
-            </button>
-          </div>
+    <div className="page" style={{ padding: "4px 4px 30px" }}>
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">Análisis avanzado</h1>
+          <p className="page-subtitle">Análisis de tendencias, proyecciones y eficiencia operativa</p>
+        </div>
+        <div className="page-header-acciones">
+          <select className="form-input" value={periodoAnalisis} onChange={(e) => setPeriodoAnalisis(e.target.value)} aria-label="Periodo de análisis">
+            <option value="semanal">Semanal</option>
+            <option value="mensual">Mensual</option>
+            <option value="trimestral">Trimestral</option>
+          </select>
+          <button type="button" className="btn btn-ghost">
+            <Download size={16} />
+            Exportar
+          </button>
         </div>
       </header>
 

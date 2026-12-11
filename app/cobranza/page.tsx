@@ -68,10 +68,10 @@ export default function ReceivablesPage() {
           <h1 className="page-title">Cartera de clientes</h1>
           <p className="page-subtitle">Vencimiento por documento · vencido desde el primer día posterior a la fecha límite</p>
         </div>
-        <div className="form-input" style={{ display: "flex", alignItems: "center", gap: 8, width: 300 }}>
-          <Search size={15} />
+        <label className="form-input" style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", maxWidth: 300 }}>
+          <Search size={15} aria-hidden="true" />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cliente, documento o vendedor…" style={{ border: 0, outline: 0, background: "transparent", color: "inherit", width: "100%" }} />
-        </div>
+        </label>
       </header>
 
       {dueSoon.length > 0 && (

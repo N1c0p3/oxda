@@ -44,37 +44,24 @@ export default function InventariosTransitoPage() {
   const pendientes = transitoData.filter((t) => t.estado === "Pendiente").length;
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1600px", margin: "0 auto" }}>
-      <header style={{ marginBottom: "28px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <h1 style={{ fontSize: "28px", fontWeight: 800, color: "#fff", margin: "0 0 6px 0" }}>
-              <Truck size={28} style={{ verticalAlign: "middle", marginRight: "10px" }} />
-              Inventarios en Tránsito
-            </h1>
-            <p style={{ color: "rgba(255,255,255,0.5)", fontSize: "14px", margin: 0 }}>
-              Llegadas programadas y mercancía en ruta
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: "10px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "rgba(0,0,0,0.3)", padding: "8px 14px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.1)" }}>
-              <Search size={16} color="rgba(255,255,255,0.5)" />
-              <input
-                type="text"
-                placeholder="Buscar almacén o producto..."
-                value={filtro}
-                onChange={(e) => setFiltro(e.target.value)}
-                style={{ background: "transparent", border: "none", color: "#fff", fontSize: "13px", outline: "none", width: "220px" }}
-              />
-            </div>
-          </div>
+    <div className="page" style={{ padding: "4px 4px 30px" }}>
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">Inventarios en tránsito</h1>
+          <p className="page-subtitle">Llegadas programadas y mercancía en ruta</p>
+        </div>
+        <div className="page-header-acciones">
+          <label className="page-header-buscar">
+            <Search size={16} aria-hidden="true" />
+            <input className="form-input" type="text" placeholder="Buscar almacén o producto…" aria-label="Buscar almacén o producto" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
+          </label>
         </div>
       </header>
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginBottom: "28px" }}>
         <StatCard title="Cajas en Tránsito" value={totalCajas.toLocaleString()} subtitle="Próximas llegadas" trend="6 embarques" trendUp={true} icon={<Package size={20} color="#f59e0b" />} color="orange" />
         <StatCard title="Valor en Tránsito" value={`$${(totalValor / 1000000).toFixed(2)}M`} subtitle="Mercancía en ruta" trend="+18% vs semana ant." trendUp={true} icon={<Truck size={20} color="#60a5fa" />} color="blue" />
-        <StatCard title="Embarques en Ruta" value={enRuta.toString()} subtitle="Actualmente transportándose" trend="${pendientes} pendientes" trendUp={true} icon={<Clock size={20} color="#22c55e" />} color="green" />
+        <StatCard title="Embarques en Ruta" value={enRuta.toString()} subtitle="Actualmente transportándose" trend={`${pendientes} pendientes`} trendUp={true} icon={<Clock size={20} color="#22c55e" />} color="green" />
         <StatCard title="ETA Próximo" value="03 Jun" subtitle="Abastos Logicos" trend="2268 cajas" trendUp={true} icon={<Calendar size={20} color="#8b5cf6" />} color="purple" />
       </section>
 

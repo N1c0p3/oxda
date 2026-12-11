@@ -48,38 +48,21 @@ export default function PresupuestoZonaProductoPage() {
   const productoLider = productoZona.length ? productoZona.reduce((best, item) => item.avance > best.avance ? item : best) : null;
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1600px", margin: "0 auto" }}>
-      <header style={{ marginBottom: "28px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <h1 style={{ fontSize: "28px", fontWeight: 800, color: "#fff", margin: "0 0 6px 0" }}>
-              <Target size={28} style={{ verticalAlign: "middle", marginRight: "10px" }} />
-              Presupuesto por Zona y Producto
-            </h1>
-            <p style={{ color: "rgba(255,255,255,0.5)", fontSize: "14px", margin: 0 }}>
-              Planificación mensual por división y categoría de producto
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: "10px" }}>
-            <select
-              value={vista}
-              onChange={(e) => setVista(e.target.value)}
-              style={{ padding: "10px 16px", background: "rgba(0,48,135,0.15)", border: "1px solid rgba(0,48,135,0.3)", borderRadius: "10px", color: "#60a5fa", fontSize: "13px", fontWeight: 600 }}
-            >
-              <option value="zona">Por Zona</option>
-              <option value="producto">Por Producto</option>
-            </select>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "rgba(0,0,0,0.3)", padding: "8px 14px", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.1)" }}>
-              <Search size={16} color="rgba(255,255,255,0.5)" />
-              <input
-                type="text"
-                placeholder="Buscar..."
-                value={filtro}
-                onChange={(e) => setFiltro(e.target.value)}
-                style={{ background: "transparent", border: "none", color: "#fff", fontSize: "13px", outline: "none", width: "150px" }}
-              />
-            </div>
-          </div>
+    <div className="page" style={{ padding: "4px 4px 30px" }}>
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">Presupuesto por zona y producto</h1>
+          <p className="page-subtitle">Planificación mensual por división y categoría de producto</p>
+        </div>
+        <div className="page-header-acciones">
+          <select className="form-input" value={vista} onChange={(e) => setVista(e.target.value)} aria-label="Vista del presupuesto">
+            <option value="zona">Por zona</option>
+            <option value="producto">Por producto</option>
+          </select>
+          <label className="page-header-buscar">
+            <Search size={16} aria-hidden="true" />
+            <input className="form-input" type="text" placeholder="Buscar producto…" aria-label="Buscar" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
+          </label>
         </div>
       </header>
 

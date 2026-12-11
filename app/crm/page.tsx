@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   CalendarClock,
   CalendarDays,
@@ -153,6 +153,30 @@ function proximaAccion(p: Prospecto): EstadoAccion {
 const ESTADO_ACCION_TEXTO = { vencida: "Vencida", hoy: "Hoy", proxima: "Próxima" } as const;
 const etapaAbierta = (etapa: Etapa) => etapa !== "cerrado" && etapa !== "perdido";
 
+/** Arrastre con el dedo en curso; vive en un ref para no volver a renderizar en cada movimiento. */
+type ArrastreTactil = {
+  id: string;
+  tarjeta: HTMLElement;
+  inicioX: number;
+  inicioY: number;
+  x: number;
+  y: number;
+  activo: boolean;
+  temporizador: number;
+  cuadro: number;
+  fantasma: HTMLElement | null;
+  desfaseX: number;
+  desfaseY: number;
+  etapa: Etapa | null;
+};
+
+const PANTALLA_TACTIL = "(pointer: coarse)";
+function suscribirPuntero(avisar: () => void) {
+  const consulta = window.matchMedia(PANTALLA_TACTIL);
+  consulta.addEventListener("change", avisar);
+  return () => consulta.removeEventListener("change", avisar);
+}
+
 /* ---------- Componente ---------- */
 export default function CrmPage() {
   const { zone } = useZone();
@@ -171,6 +195,11 @@ export default function CrmPage() {
   const [editando, setEditando] = useState<Prospecto | null>(null);
   const [arrastrando, setArrastrando] = useState<string | null>(null);
   const [sobreEtapa, setSobreEtapa] = useState<Etapa | null>(null);
+  const tableroRef = useRef<HTMLDivElement>(null);
+  const toque = useRef<ArrastreTactil | null>(null);
+  const evitarClic = useRef(false);
+  // En pantallas táctiles el arrastre nativo se apaga: iOS lo dispara a medias y choca con el del dedo.
+  const arrastreNativo = useSyncExternalStore(suscribirPuntero, () => !window.matchMedia(PANTALLA_TACTIL).matches, () => true);
 
   const formInicial: Prospecto = useMemo(
     () => ({
@@ -387,6 +416,133 @@ export default function CrmPage() {
     }
   }
 
+  const moverEtapaRef = useRef(moverEtapa);
+  useEffect(() => {
+    moverEtapaRef.current = moverEtapa;
+  });
+
+  // Los navegadores móviles no disparan el drag and drop nativo con el dedo, así que el embudo
+  // lo resuelve aparte: mantener presionada la tarjeta, arrastrarla y soltarla en otra columna.
+  const hayTablero = cargado && prospectos.length > 0 && vista === "embudo";
+  useEffect(() => {
+    const tablero = tableroRef.current;
+    if (!hayTablero || !tablero) return;
+
+    const etapaBajo = (x: number, y: number) =>
+      (document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-etapa]")?.dataset.etapa as Etapa | undefined) ?? null;
+
+    const seguirDedo = () => {
+      const t = toque.current;
+      if (!t?.fantasma) return;
+      t.fantasma.style.transform = `translate(${t.x - t.desfaseX}px, ${t.y - t.desfaseY}px) rotate(2deg)`;
+      const etapa = etapaBajo(t.x, t.y);
+      if (etapa !== t.etapa) {
+        t.etapa = etapa;
+        setSobreEtapa(etapa);
+      }
+    };
+
+    // Cerca de los bordes recorre el tablero, la columna o la página para alcanzar etapas fuera de vista.
+    const desplazar = () => {
+      const t = toque.current;
+      if (!t?.activo) return;
+      const caja = tablero.getBoundingClientRect();
+      if (t.x < caja.left + 48) tablero.scrollLeft -= 14;
+      else if (t.x > caja.right - 48) tablero.scrollLeft += 14;
+      const cuerpo = document.elementFromPoint(t.x, t.y)?.closest<HTMLElement>(".crm-columna-cuerpo");
+      if (cuerpo) {
+        const c = cuerpo.getBoundingClientRect();
+        if (t.y < c.top + 40) cuerpo.scrollTop -= 10;
+        else if (t.y > c.bottom - 40) cuerpo.scrollTop += 10;
+      }
+      if (t.y < 90) window.scrollBy(0, -12);
+      else if (t.y > window.innerHeight - 110) window.scrollBy(0, 12);
+      seguirDedo();
+      t.cuadro = requestAnimationFrame(desplazar);
+    };
+
+    const terminar = (soltar: boolean) => {
+      const t = toque.current;
+      if (!t) return;
+      toque.current = null;
+      clearTimeout(t.temporizador);
+      cancelAnimationFrame(t.cuadro);
+      document.removeEventListener("touchend", alSoltar);
+      document.removeEventListener("touchcancel", alCancelar);
+      if (!t.activo) return;
+      t.fantasma?.remove();
+      tablero.classList.remove("arrastre-tactil");
+      setArrastrando(null);
+      setSobreEtapa(null);
+      // El navegador manda un clic al levantar el dedo; sin esto abriría el detalle.
+      evitarClic.current = true;
+      window.setTimeout(() => { evitarClic.current = false; }, 400);
+      if (soltar && t.etapa) void moverEtapaRef.current(t.id, t.etapa);
+    };
+    const alSoltar = () => terminar(true);
+    const alCancelar = () => terminar(false);
+
+    const activar = () => {
+      const t = toque.current;
+      if (!t) return;
+      const caja = t.tarjeta.getBoundingClientRect();
+      const fantasma = t.tarjeta.cloneNode(true) as HTMLElement;
+      fantasma.classList.add("crm-fantasma");
+      fantasma.removeAttribute("tabindex");
+      fantasma.setAttribute("aria-hidden", "true");
+      fantasma.style.width = `${caja.width}px`;
+      document.body.appendChild(fantasma);
+      t.desfaseX = t.x - caja.left;
+      t.desfaseY = t.y - caja.top;
+      t.fantasma = fantasma;
+      t.activo = true;
+      tablero.classList.add("arrastre-tactil");
+      setArrastrando(t.id);
+      navigator.vibrate?.(15);
+      seguirDedo();
+      t.cuadro = requestAnimationFrame(desplazar);
+    };
+
+    const alTocar = (evento: TouchEvent) => {
+      terminar(false);
+      if (evento.touches.length !== 1) return;
+      const objetivo = evento.target as HTMLElement;
+      const tarjeta = objetivo.closest<HTMLElement>(".crm-tarjeta[data-id]");
+      if (!tarjeta?.dataset.id || objetivo.closest("select, button, a, input, textarea")) return;
+      const { clientX: x, clientY: y } = evento.touches[0];
+      toque.current = {
+        id: tarjeta.dataset.id, tarjeta, inicioX: x, inicioY: y, x, y, activo: false,
+        temporizador: window.setTimeout(activar, 300), cuadro: 0, fantasma: null, desfaseX: 0, desfaseY: 0, etapa: null,
+      };
+      document.addEventListener("touchend", alSoltar);
+      document.addEventListener("touchcancel", alCancelar);
+    };
+
+    const alMover = (evento: TouchEvent) => {
+      const t = toque.current;
+      if (!t) return;
+      const { clientX: x, clientY: y } = evento.touches[0];
+      t.x = x;
+      t.y = y;
+      // Si el dedo se mueve antes de tiempo es un scroll normal y se suelta la tarjeta.
+      if (!t.activo) {
+        if (Math.hypot(x - t.inicioX, y - t.inicioY) > 10) terminar(false);
+        return;
+      }
+      evento.preventDefault();
+      seguirDedo();
+    };
+
+    tablero.addEventListener("touchstart", alTocar, { passive: true });
+    // No pasivo: es la única forma de impedir que la página se desplace mientras se arrastra.
+    tablero.addEventListener("touchmove", alMover, { passive: false });
+    return () => {
+      terminar(false);
+      tablero.removeEventListener("touchstart", alTocar);
+      tablero.removeEventListener("touchmove", alMover);
+    };
+  }, [hayTablero]);
+
   async function agregarSeguimiento(e: React.FormEvent) {
     e.preventDefault();
     if (!detalle) return;
@@ -517,7 +673,8 @@ export default function CrmPage() {
       <article
         key={p.id}
         className={`crm-tarjeta${arrastrando === p.id ? " arrastrando" : ""}`}
-        draggable
+        data-id={p.id}
+        draggable={arrastreNativo}
         tabIndex={0}
         aria-label={`${p.nombreNegocio}, ${ETAPA_LABEL[p.etapa]}. Enter para abrir.`}
         onDragStart={(evento) => {
@@ -526,8 +683,9 @@ export default function CrmPage() {
           setArrastrando(p.id);
         }}
         onDragEnd={() => { setArrastrando(null); setSobreEtapa(null); }}
-        onClick={() => abrirDetalle(p)}
+        onClick={() => { if (!evitarClic.current) abrirDetalle(p); }}
         onKeyDown={(evento) => { if (evento.key === "Enter") abrirDetalle(p); }}
+        onContextMenu={(evento) => { if (toque.current) evento.preventDefault(); }}
       >
         <div className="crm-tarjeta-cabeza">
           <GripVertical size={14} className="crm-agarre" aria-hidden="true" />
@@ -638,11 +796,14 @@ export default function CrmPage() {
         )}
 
         {/* ================= EMBUDO ================= */}
-        {cargado && prospectos.length > 0 && vista === "embudo" && (
-          <div className="crm-tablero">
+        {hayTablero && (
+          <>
+          <p className="crm-pista-tactil"><GripVertical size={14} aria-hidden="true" /> Mantén presionada una tarjeta y arrástrala a otra etapa.</p>
+          <div className="crm-tablero" ref={tableroRef}>
             {ETAPAS.map((etapa) => (
               <section
                 key={etapa}
+                data-etapa={etapa}
                 className={`crm-columna${sobreEtapa === etapa ? " destino" : ""}`}
                 style={{ "--etapa": ETAPA_COLOR[etapa] } as React.CSSProperties}
                 aria-label={`${ETAPA_LABEL[etapa]}: ${porEtapa[etapa].length} prospectos`}
@@ -677,6 +838,7 @@ export default function CrmPage() {
               </section>
             ))}
           </div>
+          </>
         )}
 
         {/* ================= LISTA ================= */}

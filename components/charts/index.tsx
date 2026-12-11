@@ -304,91 +304,20 @@ export function StatCard({
   icon?: React.ReactNode;
   color?: "blue" | "green" | "orange" | "red" | "purple";
 }) {
-  const colorStyles = {
-    blue: { border: "#003087", glow: "rgba(0,48,135,0.3)" },
-    green: { border: "#22c55e", glow: "rgba(34,197,94,0.3)" },
-    orange: { border: "#f59e0b", glow: "rgba(245,158,11,0.3)" },
-    red: { border: "#ef4444", glow: "rgba(239,68,68,0.3)" },
-    purple: { border: "#8b5cf6", glow: "rgba(139,92,246,0.3)" },
-  };
-
-  const style = colorStyles[color];
-
   return (
-    <div
-      style={{
-        background: "var(--panel, rgba(255,255,255,0.07))",
-        backdropFilter: "blur(28px) saturate(180%)",
-        border: "1px solid var(--glass-border, rgba(255,255,255,0.13))",
-        borderTop: `3px solid ${style.border}`,
-        borderRadius: "16px",
-        padding: "20px",
-        boxShadow: `var(--glass-shadow), 0 -1px 20px ${style.glow}`,
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
-          <p
-            style={{
-              fontSize: "12px",
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.05em",
-              color: "var(--text-muted, rgba(255,255,255,0.6))",
-              marginBottom: "8px",
-            }}
-          >
-            {title}
-          </p>
-          <p
-            style={{
-              fontSize: "28px",
-              fontWeight: 800,
-              color: "var(--text, #fff)",
-              lineHeight: 1,
-              marginBottom: "4px",
-            }}
-          >
-            {value}
-          </p>
-          {subtitle && (
-            <p style={{ fontSize: "13px", color: "var(--text-muted, rgba(255,255,255,0.5))", marginTop: "4px" }}>
-              {subtitle}
-            </p>
-          )}
+    <div className={`stat-card stat-card-${color}`}>
+      <div className="stat-card-fila">
+        <div className="stat-card-texto">
+          <p className="stat-card-titulo">{title}</p>
+          <p className="stat-card-valor">{value}</p>
+          {subtitle && <p className="stat-card-sub">{subtitle}</p>}
           {trend && (
-            <p
-              style={{
-                fontSize: "12px",
-                color: trendUp ? "#4ade80" : "#f87171",
-                marginTop: "8px",
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
-            >
+            <p className={`stat-card-tendencia ${trendUp ? "sube" : "baja"}`}>
               {trendUp ? "↑" : "↓"} {trend}
             </p>
           )}
         </div>
-        {icon && (
-          <div
-            style={{
-              width: "48px",
-              height: "48px",
-              borderRadius: "12px",
-              background: `linear-gradient(135deg, ${style.border}40, ${style.border}20)`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "24px",
-            }}
-          >
-            {icon}
-          </div>
-        )}
+        {icon && <div className="stat-card-icono" aria-hidden="true">{icon}</div>}
       </div>
     </div>
   );
@@ -407,40 +336,11 @@ export function ChartCard({
   action?: React.ReactNode;
 }) {
   return (
-    <div
-      style={{
-        background: "var(--panel, rgba(255,255,255,0.07))",
-        backdropFilter: "blur(28px) saturate(180%)",
-        border: "1px solid var(--glass-border, rgba(255,255,255,0.13))",
-        borderRadius: "22px",
-        padding: "24px",
-        boxShadow: "var(--glass-shadow-lg)",
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          marginBottom: "20px",
-        }}
-      >
+    <div className="chart-card">
+      <div className="chart-card-cabeza">
         <div>
-          <h3
-            style={{
-              fontSize: "16px",
-              fontWeight: 700,
-              color: "var(--text, #fff)",
-              margin: "0 0 4px 0",
-            }}
-          >
-            {title}
-          </h3>
-          {subtitle && (
-            <p style={{ fontSize: "13px", color: "var(--text-muted, rgba(255,255,255,0.5))", margin: 0 }}>{subtitle}</p>
-          )}
+          <h3 className="chart-card-titulo">{title}</h3>
+          {subtitle && <p className="chart-card-sub">{subtitle}</p>}
         </div>
         {action && <div>{action}</div>}
       </div>
