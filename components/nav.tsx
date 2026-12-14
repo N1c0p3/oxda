@@ -22,6 +22,7 @@ import {
   ShoppingCart,
   Target,
   Truck,
+  UsersRound,
   X,
 } from "lucide-react";
 import MaggieLogo from "./maggie-logo";
@@ -37,6 +38,7 @@ const ICONS: Record<NavIcon, ComponentType<{ className?: string; size?: number; 
   sales: BarChart3,
   orders: ShoppingCart,
   crm: Handshake,
+  clients: UsersRound,
   receivables: CircleDollarSign,
   budget: Target,
   shipping: Truck,

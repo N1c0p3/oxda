@@ -17,6 +17,7 @@ export type NavIcon =
   | "sales"
   | "orders"
   | "crm"
+  | "clients"
   | "receivables"
   | "budget"
   | "shipping"
@@ -57,6 +58,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/ventas/reporte", label: "Salón de Ventas", icon: "sales" },
       { href: "/ventas", label: "Pedidos y picking", icon: "orders" },
       { href: "/crm", label: "Prospectos y CRM", icon: "crm" },
+      { href: "/clientes", label: "Clientes por vendedor", icon: "clients" },
       { href: "/cobranza", label: "Cartera de clientes", icon: "receivables" },
       { href: "/presupuestos/zona-producto", label: "Presupuestos", icon: "budget" },
     ],
@@ -112,6 +114,7 @@ const SALES_ROUTES = [
   "/ventas/reporte",
   "/ventas",
   "/crm",
+  "/clientes",
   "/cobranza",
   "/presupuestos/zona-producto",
   "/logistica",

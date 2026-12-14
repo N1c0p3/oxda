@@ -8,6 +8,7 @@ const RUTAS_PUBLICAS = ["/login", "/api/auth/login", "/api/auth/logout", "/api/t
 
 // Cada escritura exige acceso a la pantalla que la hace. Lo que no esté aquí se rechaza.
 const ESCRITURAS: Array<{ prefijo: string; pantallas: string[] }> = [
+  { prefijo: "/api/v1/clientes", pantallas: ["/clientes"] },
   { prefijo: "/api/v1/comisiones", pantallas: ["/cuentas-por-pagar", "/logistica/prediccion"] },
   { prefijo: "/api/v1/contpaqi", pantallas: ["/contpaqi"] },
   { prefijo: "/api/v1/crm", pantallas: ["/crm", "/pipeline"] },

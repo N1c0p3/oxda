@@ -409,6 +409,7 @@ export default function DashboardPage() {
             { href: "/ventas/reporte", icon: BarChart3, label: "Salón de Ventas", detail: "Clientes, productos y tendencias" },
             { href: "/ventas", icon: ShoppingCart, label: "Pedidos", detail: "Captura y seguimiento de preparación" },
             { href: "/crm", icon: Handshake, label: "Prospectos y CRM", detail: "Pipeline y próximas acciones" },
+            { href: "/clientes", icon: Users, label: "Clientes por vendedor", detail: "Reparte la cartera del equipo" },
             { href: "/cobranza", icon: ReceiptText, label: "Cartera", detail: "Saldos y próximos vencimientos" },
             { href: "/presupuestos/zona-producto", icon: Target, label: "Presupuestos", detail: "Meta por zona y producto" },
             { href: "/logistica", icon: Truck, label: "Seguimiento de envíos", detail: "Estado de entrega al cliente" },
