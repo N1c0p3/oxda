@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { COOKIE_SESION, leerSesion } from "@/lib/auth/sesion";
-import { canAccessPath, getProfile, type AppProfile, type ProfileId } from "@/lib/profiles";
+import { canAccessPath, getProfile, homePath, type AppProfile, type ProfileId } from "@/lib/profiles";
 
 // El webhook de Telegram y el programa puente de CONTPAQi validan su propio secreto.
 const RUTAS_PUBLICAS = ["/login", "/api/auth/login", "/api/auth/logout", "/api/telegram/webhook", "/api/contpaqi/agente"];
@@ -28,10 +28,6 @@ const API_VENDEDOR = [
   "/api/auth",
   "/api/v1/crm/prospectos",
   "/api/v1/productos",
-  "/api/v1/ventas/pedidos",
-  "/api/v1/ventas/analitica",
-  "/api/v1/cobranza/documentos",
-  "/api/v1/dashboard/zonas",
 ];
 
 function puedeEscribir(perfil: AppProfile, pathname: string) {
@@ -44,7 +40,7 @@ export function proxy(request: NextRequest) {
   const sesion = leerSesion(request.cookies.get(COOKIE_SESION)?.value);
   const perfil = getProfile((sesion?.perfil ?? null) as ProfileId | null);
 
-  if (pathname === "/login" && perfil) return NextResponse.redirect(new URL("/dashboard", request.url));
+  if (pathname === "/login" && perfil) return NextResponse.redirect(new URL(homePath(perfil), request.url));
   if (RUTAS_PUBLICAS.includes(pathname)) return NextResponse.next();
 
   const esApi = pathname.startsWith("/api/");
@@ -68,7 +64,7 @@ export function proxy(request: NextRequest) {
 
   // public/data trae ventas e inventario de toda la empresa; ninguna pantalla de vendedor lo usa.
   if ((pathname.startsWith("/data/") && perfil.id !== "vendedor") || canAccessPath(perfil, pathname)) return NextResponse.next();
-  return NextResponse.redirect(new URL("/dashboard", request.url));
+  return NextResponse.redirect(new URL(homePath(perfil), request.url));
 }
 
 export const config = {

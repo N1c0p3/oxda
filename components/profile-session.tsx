@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { UserRound } from "lucide-react";
-import { canAccessPath, getProfile, type AppProfile, type ProfileId } from "@/lib/profiles";
+import { canAccessPath, getProfile, homePath, type AppProfile, type ProfileId } from "@/lib/profiles";
 
 /** Quién entró, cuando tiene ficha propia (los vendedores). */
 export type Persona = { usuario: string; nombre: string; asesor: string };
@@ -72,8 +72,8 @@ function ProfileAccessGuard({ children }: { children: React.ReactNode }) {
   const allowed = canAccessPath(profile, pathname);
 
   useEffect(() => {
-    if (!allowed) router.replace("/dashboard");
-  }, [allowed, router]);
+    if (!allowed) router.replace(homePath(profile));
+  }, [allowed, router, profile]);
 
   if (!allowed) {
     return (

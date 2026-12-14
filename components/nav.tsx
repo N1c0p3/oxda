@@ -28,7 +28,7 @@ import {
 import MaggieLogo from "./maggie-logo";
 import { useProfile } from "./profile-session";
 import ThemeToggle from "./theme-toggle";
-import { NAV_SECTIONS, type NavIcon, type ProfileId } from "@/lib/profiles";
+import { homePath, NAV_SECTIONS, type NavIcon, type ProfileId } from "@/lib/profiles";
 
 const ICONS: Record<NavIcon, ComponentType<{ className?: string; size?: number; "aria-hidden"?: "true" }>> = {
   dashboard: LayoutDashboard,
@@ -56,7 +56,7 @@ const ACCESOS_RAPIDOS: Record<ProfileId, string[]> = {
   contador: ["/dashboard", "/ventas/reporte", "/cobranza", "/cuentas-por-pagar"],
   logistica: ["/dashboard", "/inventarios/reporte", "/ventas", "/logistica"],
   ventas: ["/dashboard", "/crm", "/ventas", "/cobranza"],
-  vendedor: ["/dashboard", "/crm", "/ventas", "/cobranza"],
+  vendedor: ["/crm"],
   direccion: ["/dashboard", "/ventas/reporte", "/inventarios/reporte", "/crm"],
 };
 
@@ -110,7 +110,7 @@ export default function Nav() {
       <button type="button" className="movil-boton" aria-label="Abrir menú" aria-expanded={abierto} aria-controls="menu-principal" onClick={() => setAbierto(true)}>
         <Menu size={22} aria-hidden="true" />
       </button>
-      <Link href="/dashboard" className="movil-marca" aria-label="Ir al inicio">OX</Link>
+      <Link href={homePath(profile)} className="movil-marca" aria-label="Ir al inicio">OX</Link>
       <div className="movil-titulo">
         <strong>{actual?.label ?? "OXDA"}</strong>
         <small>{profile.name} · {profile.department}</small>

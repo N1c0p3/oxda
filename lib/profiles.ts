@@ -120,8 +120,10 @@ const SALES_ROUTES = [
   "/logistica",
 ];
 
-// Cada vendedor trabaja sus prospectos, pedidos y cartera; los reportes y metas quedan con Gama.
-const SELLER_ROUTES = ["/dashboard", "/crm", "/ventas", "/cobranza"];
+// Por ahora los vendedores solo usan el CRM. Pedidos, cartera y su dashboard ya filtran por
+// vendedor; para abrírselos basta con agregar "/dashboard", "/ventas" y "/cobranza" aquí y en
+// API_VENDEDOR de proxy.ts.
+const SELLER_ROUTES = ["/crm"];
 
 const ALL_ROUTES = NAV_SECTIONS.flatMap((section) => section.links.map((link) => link.href));
 const DIRECTION_OPERATIONAL_ROUTES = [
@@ -185,6 +187,11 @@ export const PROFILES_CON_MAGGIE = PROFILES.filter((profile) => profile.allowedR
 
 export function getMaggieProfile(profileId: ProfileId | null) {
   return PROFILES_CON_MAGGIE.find((profile) => profile.id === profileId) ?? null;
+}
+
+/** Pantalla de inicio: el dashboard, o la primera pantalla del perfil si no lo tiene. */
+export function homePath(profile: AppProfile) {
+  return profile.allowedRoutes.includes("/dashboard") ? "/dashboard" : profile.allowedRoutes[0] ?? "/dashboard";
 }
 
 export function canAccessPath(profile: AppProfile, pathname: string) {
