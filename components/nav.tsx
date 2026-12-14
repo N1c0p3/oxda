@@ -54,6 +54,7 @@ const ACCESOS_RAPIDOS: Record<ProfileId, string[]> = {
   contador: ["/dashboard", "/ventas/reporte", "/cobranza", "/cuentas-por-pagar"],
   logistica: ["/dashboard", "/inventarios/reporte", "/ventas", "/logistica"],
   ventas: ["/dashboard", "/crm", "/ventas", "/cobranza"],
+  vendedor: ["/dashboard", "/crm", "/ventas", "/cobranza"],
   direccion: ["/dashboard", "/ventas/reporte", "/inventarios/reporte", "/crm"],
 };
 

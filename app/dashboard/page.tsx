@@ -46,6 +46,12 @@ type DashboardAnalytics = {
   trend: Array<{ month: string; sale: number; units: number; factor: number | null }>;
 };
 
+type ProspectoResumen = {
+  etapa: string;
+  zona: string;
+  seguimientos: Array<{ fecha: string; fechaProxima?: string }>;
+};
+
 type ZoneMetrics = {
   inventoryByZone: Record<string, { units: number; rotation: number; critical: number; transit: number; transitValue: number }>;
   receivablesByZone: Record<string, { total: number; overdue: number; dueSoon: number }>;
@@ -85,6 +91,12 @@ const DASHBOARD_COPY = {
     subtitle: "Cumplimiento, pedidos, clientes y seguimiento comercial",
     action: "Abrir pedidos",
     href: "/ventas",
+  },
+  vendedor: {
+    title: "Mi tablero de ventas",
+    subtitle: "Prospectos, pedidos y cartera de tus clientes",
+    action: "Abrir mis prospectos",
+    href: "/crm",
   },
 };
 
@@ -132,6 +144,25 @@ export default function DashboardPage() {
       }), { total: 0, overdue: 0, dueSoon: 0 })
     : receivablesByZone[zone] ?? { total: 0, overdue: 0, dueSoon: 0 };
   const copy = DASHBOARD_COPY[profile.id];
+
+  // El vendedor ve también el estado de sus prospectos (el servidor ya le manda solo los suyos).
+  const esVendedor = profile.id === "vendedor";
+  const [prospectos, setProspectos] = useState<ProspectoResumen[]>([]);
+  useEffect(() => {
+    if (!esVendedor) return;
+    const controller = new AbortController();
+    fetch("/api/v1/crm/prospectos", { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((payload) => setProspectos(payload.items ?? []))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [esVendedor]);
+  const hoy = new Date().toLocaleDateString("en-CA");
+  const prospectosAbiertos = prospectos.filter((p) => p.etapa !== "cerrado" && p.etapa !== "perdido" && (zone === "TODAS" || p.zona === zone));
+  const seguimientosVencidos = prospectosAbiertos.filter((p) => {
+    const ultimo = [...p.seguimientos].sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+    return Boolean(ultimo?.fechaProxima && ultimo.fechaProxima.slice(0, 10) < hoy);
+  }).length;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -303,6 +334,37 @@ export default function DashboardPage() {
             { href: "/ventas", icon: ClipboardCheck, label: "Pedidos y picking", detail: "Preparación de pedidos" },
             { href: "/logistica", icon: Truck, label: "Envíos y seguimiento", detail: "Rutas, unidades y entregas" },
             { href: "/logistica/prediccion", icon: Target, label: "Predicción y reabasto", detail: "Demanda, cobertura y compra sugerida" },
+          ]} />
+        </>
+      )}
+
+      {!loading && data && esVendedor && (
+        <>
+          {data.kpis.sale === 0 && (
+            <div className="alert" style={{ marginBottom: 18 }}>
+              <Users size={16} /> Todavía no hay ventas a tu nombre. Cuando Gama te asigne clientes, aquí verás tus ventas, pedidos y cartera.
+            </div>
+          )}
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(205px,1fr))", gap: 14, marginBottom: 20 }}>
+            <StatCard title="Mi venta" value={money(data.kpis.sale)} subtitle={`${data.kpis.units.toLocaleString("es-MX")} unidades`} trend={`${data.kpis.marginPct.toFixed(1)}% margen`} trendUp={data.kpis.margin >= 0} icon={<CircleDollarSign size={20} color="#60a5fa" />} color="blue" />
+            <StatCard title="Mis clientes" value={data.kpis.customers.toLocaleString("es-MX")} subtitle={`${data.kpis.orders.toLocaleString("es-MX")} facturas`} trend={`Ticket ${money(data.kpis.averageTicket)}`} trendUp icon={<Users size={20} color="#22c55e" />} color="green" />
+            <StatCard title="Mi cartera" value={money(receivables.total)} subtitle={`${money(receivables.dueSoon)} vence en 7 días`} trend={`${money(receivables.overdue)} vencido`} trendUp={receivables.overdue === 0} icon={<ReceiptText size={20} color="#f59e0b" />} color="orange" />
+            <StatCard title="Mis prospectos" value={prospectosAbiertos.length.toLocaleString("es-MX")} subtitle="en seguimiento" trend={seguimientosVencidos ? `${seguimientosVencidos} seguimientos vencidos` : "Al corriente"} trendUp={seguimientosVencidos === 0} icon={<Handshake size={20} color="#8b5cf6" />} color="purple" />
+          </section>
+          {data.kpis.sale > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(380px,1fr))", gap: 18 }}>
+              <ChartCard title={`Mis clientes líderes · ${zone}`} subtitle="Ranking por venta neta facturada">
+                <BarChartComponent data={data.customers.slice(0, 7)} dataKeys={[{ key: "sale", name: "Venta", color: "#003087" }]} xAxisKey="customerLabel" height={310} />
+              </ChartCard>
+              <ChartCard title={`Lo que más vendo · ${zone}`} subtitle="Ranking por unidades facturadas">
+                <BarChartComponent data={data.products.slice(0, 7)} dataKeys={[{ key: "units", name: "Unidades", color: "#00a0e3" }]} xAxisKey="code" height={310} />
+              </ChartCard>
+            </div>
+          )}
+          <QuickLinks items={[
+            { href: "/crm", icon: Handshake, label: "Mis prospectos", detail: "Embudo, seguimientos y agenda" },
+            { href: "/ventas", icon: ShoppingCart, label: "Mis pedidos", detail: "Captura para tus clientes" },
+            { href: "/cobranza", icon: ReceiptText, label: "Mi cartera", detail: "Saldos y vencimientos de tus clientes" },
           ]} />
         </>
       )}

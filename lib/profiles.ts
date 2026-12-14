@@ -1,4 +1,4 @@
-export type ProfileId = "contador" | "logistica" | "ventas" | "direccion";
+export type ProfileId = "contador" | "logistica" | "ventas" | "vendedor" | "direccion";
 
 export type AppProfile = {
   id: ProfileId;
@@ -117,6 +117,9 @@ const SALES_ROUTES = [
   "/logistica",
 ];
 
+// Cada vendedor trabaja sus prospectos, pedidos y cartera; los reportes y metas quedan con Gama.
+const SELLER_ROUTES = ["/dashboard", "/crm", "/ventas", "/cobranza"];
+
 const ALL_ROUTES = NAV_SECTIONS.flatMap((section) => section.links.map((link) => link.href));
 const DIRECTION_OPERATIONAL_ROUTES = [
   "/inventarios",
@@ -153,6 +156,14 @@ export const PROFILES: AppProfile[] = [
     allowedRoutes: SALES_ROUTES,
   },
   {
+    id: "vendedor",
+    name: "Vendedor",
+    department: "Ventas · equipo de Gama",
+    initials: "VE",
+    description: "Sus prospectos, pedidos y cartera de clientes.",
+    allowedRoutes: SELLER_ROUTES,
+  },
+  {
     id: "direccion",
     name: "Dirección",
     department: "Dirección general",
@@ -164,6 +175,13 @@ export const PROFILES: AppProfile[] = [
 
 export function getProfile(profileId: ProfileId | null) {
   return PROFILES.find((profile) => profile.id === profileId) ?? null;
+}
+
+/** Maggie aún no limita los prospectos por vendedor; solo se vincula con perfiles que la tienen. */
+export const PROFILES_CON_MAGGIE = PROFILES.filter((profile) => profile.allowedRoutes.includes("/maggie"));
+
+export function getMaggieProfile(profileId: ProfileId | null) {
+  return PROFILES_CON_MAGGIE.find((profile) => profile.id === profileId) ?? null;
 }
 
 export function canAccessPath(profile: AppProfile, pathname: string) {

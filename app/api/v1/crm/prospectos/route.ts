@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { asesorDeLaSesion } from "@/lib/auth/alcance";
 import { adminClient, numberValue, supabaseError } from "@/lib/supabase/api";
 
 export const dynamic = "force-dynamic";
@@ -52,12 +53,13 @@ async function productInterestFromPayload(client: ReturnType<typeof adminClient>
   return { id: product.id, label: `${product.sku} · ${product.nombre}` };
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const client = adminClient();
-  const { data, error } = await client
-    .from("crm_prospectos")
-    .select("*, crm_seguimientos(*)")
-    .order("created_at", { ascending: false });
+  const asesor = asesorDeLaSesion(request);
+  let consulta = client.from("crm_prospectos").select("*, crm_seguimientos(*)");
+  // Cada vendedor ve solo sus prospectos.
+  if (asesor !== null) consulta = consulta.eq("asesor", asesor);
+  const { data, error } = await consulta.order("created_at", { ascending: false });
   if (error) return supabaseError(error);
 
   const productIds = [...new Set(data.map((p) => Number(p.producto_interes_id)).filter((id) => Number.isInteger(id) && id > 0))];
@@ -107,6 +109,8 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   const payload = (await request.json()) as ProspectoInput;
+  const asesorPropio = asesorDeLaSesion(request);
+  if (asesorPropio !== null) payload.asesor = asesorPropio;
 
   if (!payload.nombreProspecto || !payload.nombreNegocio || !payload.asesor || !payload.canal || !payload.zona) {
     return NextResponse.json({ error: "Datos incompletos" }, { status: 400 });

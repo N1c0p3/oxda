@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, History, KeyRound, Link2, RefreshCw, Trash2, Unplug, UserPlus, X } from "lucide-react";
 import MaggieLogo from "@/components/maggie-logo";
-import { PROFILES, type ProfileId } from "@/lib/profiles";
+import { PROFILES, PROFILES_CON_MAGGIE, type ProfileId } from "@/lib/profiles";
 
 const CLAVE_SESION = "oxda-telegram-admin";
 
@@ -242,7 +242,7 @@ export default function TelegramPage() {
             <div className="form-group">
               <label className="form-label" htmlFor="vinculo-perfil">Perfil</label>
               <select id="vinculo-perfil" className="form-input" value={perfil} onChange={(evento) => setPerfil(evento.target.value as ProfileId)}>
-                {PROFILES.map((item) => <option key={item.id} value={item.id}>{item.department}</option>)}
+                {PROFILES_CON_MAGGIE.map((item) => <option key={item.id} value={item.id}>{item.department}</option>)}
               </select>
             </div>
           </div>
@@ -281,7 +281,7 @@ export default function TelegramPage() {
                           void ejecutar(async () => { await llamar(`/api/v1/telegram/vinculos/${vinculo.id}`, "PATCH", { perfil: nuevo }); });
                         }}
                       >
-                        {PROFILES.map((item) => <option key={item.id} value={item.id}>{item.department}</option>)}
+                        {PROFILES_CON_MAGGIE.map((item) => <option key={item.id} value={item.id}>{item.department}</option>)}
                       </select>
                     </td>
                     <td>{vinculo.telegram_username ? `@${vinculo.telegram_username}` : vinculo.telegram_user_id ?? "—"}</td>

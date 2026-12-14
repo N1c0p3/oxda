@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { FORMULA_CATALOG, MONTH_BUDGETS } from "@/lib/oxda-business-rules";
 import { COMMERCIAL_ZONES, commercialZoneFromSource, normalizeCatalogText } from "@/lib/commercial-catalog";
 import { loadSalesRows, type SaleRow } from "@/lib/sales-history";
+import { vendedorDeLaSesion } from "@/lib/auth/alcance";
 
 export const runtime = "nodejs";
 
@@ -41,7 +42,9 @@ function groupRows<T extends { units: number; sale: number; cost: number; margin
 
 export async function GET(request: NextRequest) {
   try {
-    const allRows = await loadSalesRows();
+    // Un vendedor solo ve sus ventas; las metas son por zona, así que para él no aplican.
+    const vendedor = vendedorDeLaSesion(request);
+    const allRows = (await loadSalesRows()).filter((row) => vendedor === null || row.seller === vendedor);
     const zone = normalizeCatalogText(request.nextUrl.searchParams.get("zone") || "TODAS");
     const month = request.nextUrl.searchParams.get("month") || "Acumulado";
     const from = request.nextUrl.searchParams.get("from") || "";
@@ -208,7 +211,9 @@ export async function GET(request: NextRequest) {
             .reduce((sum, [, value]) => sum + value, 0);
     };
     let budget = 0;
-    if (from && to) {
+    if (vendedor !== null) {
+      budget = 0;
+    } else if (from && to) {
       const cursor = new Date(`${from}T12:00:00Z`);
       const end = new Date(`${to}T12:00:00Z`);
       while (cursor <= end) {

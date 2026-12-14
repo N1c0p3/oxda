@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { exigirProspectoPropio } from "@/lib/auth/alcance";
 import { adminClient, supabaseError } from "@/lib/supabase/api";
 
 export const dynamic = "force-dynamic";
@@ -7,6 +8,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const params = await context.params;
   const prospectoId = Number(params.id);
+  const ajeno = await exigirProspectoPropio(request, prospectoId);
+  if (ajeno) return ajeno;
   const payload = await request.json();
 
   const { data, error } = await adminClient()
@@ -36,6 +39,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const params = await context.params;
   const prospectoId = Number(params.id);
+  const ajeno = await exigirProspectoPropio(request, prospectoId);
+  if (ajeno) return ajeno;
   const seguimientoId = request.nextUrl.searchParams.get("segId");
   if (!seguimientoId) {
     return NextResponse.json({ error: "segId requerido" }, { status: 400 });

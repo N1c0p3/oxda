@@ -7,7 +7,7 @@ import { useProfile } from "@/components/profile-session";
 import { MAGGIE } from "@/lib/maggie/identidad";
 import type { ProfileId } from "@/lib/profiles";
 
-const EJEMPLOS: Record<ProfileId, string[]> = {
+const EJEMPLOS: Partial<Record<ProfileId, string[]>> = {
   contador: [
     "¿Qué comisiones faltan por autorizar?",
     "Marca como pagada la comisión de Mario con fecha de hoy",
@@ -129,7 +129,7 @@ export default function MaggiePage() {
         <section className="card">
           <h2 className="card-title">Prueba con esto · {profile.department}</h2>
           <ul className="maggie-ejemplos">
-            {EJEMPLOS[profile.id].map((ejemplo) => <li key={ejemplo}>{ejemplo}</li>)}
+            {(EJEMPLOS[profile.id] ?? []).map((ejemplo) => <li key={ejemplo}>{ejemplo}</li>)}
           </ul>
         </section>
         <section className="card">

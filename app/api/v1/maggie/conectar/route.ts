@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { COOKIE_SESION, leerSesion } from "@/lib/auth/sesion";
 import { MAGGIE } from "@/lib/maggie/identidad";
-import { getProfile, type ProfileId } from "@/lib/profiles";
+import { getMaggieProfile, type ProfileId } from "@/lib/profiles";
 import { codigoParaPerfil, cuentasDePerfil } from "@/lib/telegram/store";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // El perfil sale siempre de la sesión firmada, nunca del cuerpo de la petición.
 function perfilDeSesion(request: NextRequest) {
   const sesion = leerSesion(request.cookies.get(COOKIE_SESION)?.value);
-  return getProfile((sesion?.perfil ?? null) as ProfileId | null);
+  return getMaggieProfile((sesion?.perfil ?? null) as ProfileId | null);
 }
 
 export async function GET(request: NextRequest) {

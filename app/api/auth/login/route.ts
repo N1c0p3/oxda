@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { COOKIE_SESION, crearSesion, DURACION_SESION_SEGUNDOS } from "@/lib/auth/sesion";
 import { validarRespaldo } from "@/lib/auth/respaldo";
-import { correoDeUsuario } from "@/lib/auth/usuarios";
+import { correoDeUsuario, integrante, normalizarUsuario } from "@/lib/auth/usuarios";
 import { getProfile, type ProfileId } from "@/lib/profiles";
 
 export const dynamic = "force-dynamic";
@@ -44,9 +44,13 @@ export async function POST(request: NextRequest) {
   if ((error && !perfilRespaldo) || !perfil) {
     return NextResponse.json({ error: CREDENCIALES_INVALIDAS }, { status: 401 });
   }
+  // Un vendedor sin ficha en EQUIPO no tendría con qué filtrar sus prospectos: vería los de todos.
+  if (perfil.id === "vendedor" && integrante(payload.usuario)?.perfil !== "vendedor") {
+    return NextResponse.json({ error: CREDENCIALES_INVALIDAS }, { status: 401 });
+  }
 
   const respuesta = NextResponse.json({ ok: true });
-  respuesta.cookies.set(COOKIE_SESION, crearSesion(perfil.id, Boolean(perfilRespaldo)), {
+  respuesta.cookies.set(COOKIE_SESION, crearSesion(perfil.id, Boolean(perfilRespaldo), normalizarUsuario(payload.usuario)), {
     httpOnly: true,
     sameSite: "lax",
     secure: request.nextUrl.protocol === "https:",

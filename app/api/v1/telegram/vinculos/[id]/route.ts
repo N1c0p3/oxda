@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getProfile, type ProfileId } from "@/lib/profiles";
+import { getMaggieProfile, type ProfileId } from "@/lib/profiles";
 import { rechazarSiNoEsAdmin } from "@/lib/telegram/admin";
 import { obtenerBot } from "@/lib/telegram/bot-api";
 import { actualizarVinculo, eliminarVinculo, regenerarVinculo } from "@/lib/telegram/store";
@@ -23,7 +23,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       const { vinculo, codigo } = await regenerarVinculo(id);
       return NextResponse.json({ vinculo, enlace: `https://t.me/${bot.username}?start=${codigo}` });
     }
-    if (payload.perfil !== undefined && !getProfile(payload.perfil as ProfileId)) {
+    if (payload.perfil !== undefined && !getMaggieProfile(payload.perfil as ProfileId)) {
       return NextResponse.json({ error: "Perfil no válido" }, { status: 400 });
     }
     const vinculo = await actualizarVinculo(id, {

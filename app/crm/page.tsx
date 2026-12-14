@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import BuscadorOpciones from "@/components/buscador-opciones";
+import { useProfile } from "@/components/profile-session";
 import { OXDA_ZONES, useZone } from "@/components/zone-filter";
 
 /* ---------- Tipos ---------- */
@@ -98,7 +99,7 @@ const ETAPA_AYUDA: Record<Etapa, string> = {
 };
 
 const CANALES = ["Llamada", "Visita", "WhatsApp", "Correo", "Redes sociales", "Referido", "Evento / feria", "Otro"];
-const ASESORES = ["Mario", "Gabriela", "Diego", "Gamaliel", "Adolfo", "Otro"];
+const ASESORES = ["Mario", "Gabriela", "Antonio", "Gilberto", "Diego", "Gamaliel", "Adolfo", "Otro"];
 
 type CatalogProduct = {
   id: number;
@@ -180,6 +181,8 @@ function suscribirPuntero(avisar: () => void) {
 /* ---------- Componente ---------- */
 export default function CrmPage() {
   const { zone } = useZone();
+  // Un vendedor solo trabaja sus prospectos: el servidor ya los filtra y aquí se fija el asesor.
+  const asesorPropio = useProfile().persona?.asesor ?? null;
   const [vista, setVista] = useState<Vista>("embudo");
   const [prospectos, setProspectos] = useState<Prospecto[]>([]);
   const [cargado, setCargado] = useState(false);
@@ -205,7 +208,7 @@ export default function CrmPage() {
     () => ({
       id: "",
       fecha: hoyISO(),
-      asesor: ASESORES[0],
+      asesor: asesorPropio ?? ASESORES[0],
       canal: CANALES[0],
       nombreProspecto: "",
       cargoProspecto: "",
@@ -223,7 +226,7 @@ export default function CrmPage() {
       seguimientos: [],
       creadoEn: "",
     }),
-    [zone]
+    [zone, asesorPropio]
   );
 
   const [form, setForm] = useState<Prospecto>(formInicial);
@@ -773,10 +776,12 @@ export default function CrmPage() {
             <Search size={15} aria-hidden="true" />
             <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar nombre, negocio, teléfono, producto…" aria-label="Buscar prospectos" />
           </label>
-          <select className="form-input crm-filtro" value={filtroAsesor} onChange={(e) => setFiltroAsesor(e.target.value)} aria-label="Filtrar por asesor">
-            <option value="todos">Todos los asesores</option>
-            {ASESORES.map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
+          {!asesorPropio && (
+            <select className="form-input crm-filtro" value={filtroAsesor} onChange={(e) => setFiltroAsesor(e.target.value)} aria-label="Filtrar por asesor">
+              <option value="todos">Todos los asesores</option>
+              {ASESORES.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          )}
           {vista === "lista" && (
             <select className="form-input crm-filtro" value={filtroEtapa} onChange={(e) => setFiltroEtapa(e.target.value as Etapa | "todas")} aria-label="Filtrar por etapa">
               <option value="todas">Todas las etapas</option>
@@ -1064,8 +1069,8 @@ export default function CrmPage() {
                 </div>
                 <div className="form-group">
                   <label className="form-label"><UserCircle size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />Asesor</label>
-                  <select className="form-input" name="asesor" value={form.asesor} onChange={handleChange}>
-                    {ASESORES.map((a) => <option key={a}>{a}</option>)}
+                  <select className="form-input" name="asesor" value={form.asesor} onChange={handleChange} disabled={Boolean(asesorPropio)}>
+                    {(asesorPropio ? [asesorPropio] : ASESORES).map((a) => <option key={a}>{a}</option>)}
                   </select>
                 </div>
                 <div className="form-group">

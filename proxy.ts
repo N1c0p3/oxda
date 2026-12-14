@@ -21,6 +21,18 @@ const ESCRITURAS: Array<{ prefijo: string; pantallas: string[] }> = [
   { prefijo: "/api/v1/telegram", pantallas: ["/telegram"] },
 ];
 
+// Un vendedor solo usa estas API, y cada una filtra por su asesor o vendedor. Las demás
+// (resumen, comisiones, inventarios…) son de toda la empresa.
+const API_VENDEDOR = [
+  "/api/auth",
+  "/api/v1/crm/prospectos",
+  "/api/v1/productos",
+  "/api/v1/ventas/pedidos",
+  "/api/v1/ventas/analitica",
+  "/api/v1/cobranza/documentos",
+  "/api/v1/dashboard/zonas",
+];
+
 function puedeEscribir(perfil: AppProfile, pathname: string) {
   const regla = ESCRITURAS.find(({ prefijo }) => pathname === prefijo || pathname.startsWith(`${prefijo}/`));
   return regla?.pantallas.some((pantalla) => canAccessPath(perfil, pantalla)) ?? false;
@@ -43,6 +55,9 @@ export function proxy(request: NextRequest) {
   }
 
   if (esApi) {
+    if (perfil.id === "vendedor" && !API_VENDEDOR.some((prefijo) => pathname === prefijo || pathname.startsWith(`${prefijo}/`))) {
+      return NextResponse.json({ error: "Tu perfil no permite esta consulta" }, { status: 403 });
+    }
     const escribe = !["GET", "HEAD", "OPTIONS"].includes(request.method);
     if (escribe && !puedeEscribir(perfil, pathname)) {
       return NextResponse.json({ error: "Tu perfil no permite esta acción" }, { status: 403 });
@@ -50,7 +65,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (pathname.startsWith("/data/") || canAccessPath(perfil, pathname)) return NextResponse.next();
+  // public/data trae ventas e inventario de toda la empresa; ninguna pantalla de vendedor lo usa.
+  if ((pathname.startsWith("/data/") && perfil.id !== "vendedor") || canAccessPath(perfil, pathname)) return NextResponse.next();
   return NextResponse.redirect(new URL("/dashboard", request.url));
 }
 

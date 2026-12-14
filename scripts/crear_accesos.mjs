@@ -18,6 +18,11 @@ const CUENTAS = [
   { usuario: "angeles", perfil: "logistica" },
   { usuario: "gama", perfil: "ventas" },
   { usuario: "direccion", perfil: "direccion" },
+  // Vendedores del equipo de Gama; su ficha (nombre y asesor del CRM) está en lib/auth/usuarios.ts.
+  { usuario: "antonio", perfil: "vendedor" },
+  { usuario: "gilberto", perfil: "vendedor" },
+  { usuario: "gabriela", perfil: "vendedor" },
+  { usuario: "mario", perfil: "vendedor" },
 ];
 
 const env = {};

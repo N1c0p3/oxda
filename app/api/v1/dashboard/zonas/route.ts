@@ -1,4 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+
+import { esDelVendedor, vendedorDeLaSesion } from "@/lib/auth/alcance";
 
 import { adminClient, numberValue, supabaseError } from "@/lib/supabase/api";
 import { inventorySnapshotProducts } from "@/lib/inventory-snapshot";
@@ -7,7 +9,33 @@ import { commercialZoneFromSource } from "@/lib/commercial-catalog";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+/** Cartera de un vendedor, por zona, a partir de sus documentos pendientes. */
+async function carteraDelVendedor(vendedor: string) {
+  const { data, error } = await adminClient().from("cobranza_documentos").select("zona, vendedor, saldo, fecha_vencimiento");
+  if (error) return supabaseError(error);
+  const hoy = new Date().toLocaleDateString("en-CA");
+  const enSieteDias = new Date(Date.now() + 7 * 86400000).toLocaleDateString("en-CA");
+  const receivablesByZone: Record<string, { total: number; overdue: number; dueSoon: number }> = {};
+  for (const documento of data) {
+    if (!esDelVendedor(vendedor, documento.vendedor)) continue;
+    const zone = commercialZoneFromSource(documento.zona ?? "");
+    if (!zone || zone === "TODAS" || zone === "MUESTRAS") continue;
+    const current = receivablesByZone[zone] ?? { total: 0, overdue: 0, dueSoon: 0 };
+    const saldo = numberValue(documento.saldo);
+    const vence = String(documento.fecha_vencimiento ?? "").slice(0, 10);
+    current.total += saldo;
+    if (vence && vence < hoy) current.overdue += saldo;
+    else if (vence && vence <= enSieteDias) current.dueSoon += saldo;
+    receivablesByZone[zone] = current;
+  }
+  // El inventario es de la empresa, no del vendedor: no se le muestra.
+  return NextResponse.json({ inventoryByZone: {}, receivablesByZone });
+}
+
+export async function GET(request: NextRequest) {
+  const vendedor = vendedorDeLaSesion(request);
+  if (vendedor !== null) return carteraDelVendedor(vendedor);
+
   const { data, error } = await adminClient()
     .from("dashboard_zona_metricas")
     .select("*")

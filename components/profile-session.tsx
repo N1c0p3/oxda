@@ -5,8 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { UserRound } from "lucide-react";
 import { canAccessPath, getProfile, type AppProfile, type ProfileId } from "@/lib/profiles";
 
+/** Quién entró, cuando tiene ficha propia (los vendedores). */
+export type Persona = { usuario: string; nombre: string; asesor: string };
+
 type ProfileContextValue = {
   profile: AppProfile;
+  persona: Persona | null;
   cerrarSesion: () => Promise<void>;
   respaldo: boolean;
 };
@@ -20,16 +24,27 @@ function irAlLogin() {
 export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<AppProfile | null>(null);
   const [respaldo, setRespaldo] = useState(false);
+  const [persona, setPersona] = useState<Persona | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/sesion", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Sesión no válida");
-        const { perfil, respaldo: deRespaldo } = (await response.json()) as { perfil: ProfileId; respaldo?: boolean };
+        const { perfil, respaldo: deRespaldo, persona: quien } = (await response.json()) as {
+          perfil: ProfileId;
+          respaldo?: boolean;
+          persona?: Persona | null;
+        };
         setRespaldo(deRespaldo === true);
         const encontrado = getProfile(perfil);
         if (!encontrado) throw new Error("Perfil no válido");
-        setProfile(encontrado);
+        setPersona(quien ?? null);
+        // Con ficha propia, el menú y los saludos llevan su nombre en lugar del del perfil.
+        setProfile(quien ? {
+          ...encontrado,
+          name: quien.nombre,
+          initials: quien.nombre.split(/\s+/).slice(0, 2).map((parte) => parte[0]).join("").toUpperCase(),
+        } : encontrado);
       })
       .catch(irAlLogin);
   }, []);
@@ -44,7 +59,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <ProfileContext.Provider value={{ profile, cerrarSesion, respaldo }}>
+    <ProfileContext.Provider value={{ profile, persona, cerrarSesion, respaldo }}>
       <ProfileAccessGuard>{children}</ProfileAccessGuard>
     </ProfileContext.Provider>
   );

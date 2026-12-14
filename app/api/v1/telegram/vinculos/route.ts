@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getProfile, type ProfileId } from "@/lib/profiles";
+import { getMaggieProfile, type ProfileId } from "@/lib/profiles";
 import { rechazarSiNoEsAdmin } from "@/lib/telegram/admin";
 import { obtenerBot } from "@/lib/telegram/bot-api";
 import { crearVinculo, listarAcciones, listarVinculos } from "@/lib/telegram/store";
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
 
   const payload = (await request.json()) as { nombre?: string; perfil?: string };
   const nombre = payload.nombre?.trim();
-  if (!nombre || !getProfile((payload.perfil ?? null) as ProfileId | null)) {
+  if (!nombre || !getMaggieProfile((payload.perfil ?? null) as ProfileId | null)) {
     return NextResponse.json({ error: "Indica nombre y perfil" }, { status: 400 });
   }
   try {

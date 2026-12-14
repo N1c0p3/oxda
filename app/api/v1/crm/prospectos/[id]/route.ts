@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { asesorDeLaSesion, exigirProspectoPropio } from "@/lib/auth/alcance";
 import { adminClient, supabaseError } from "@/lib/supabase/api";
 
 export const dynamic = "force-dynamic";
@@ -27,8 +28,12 @@ async function productInterestFromPayload(client: ReturnType<typeof adminClient>
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const params = await context.params;
   const id = params.id;
+  const ajeno = await exigirProspectoPropio(request, Number(id));
+  if (ajeno) return ajeno;
   const payload = await request.json();
   const client = adminClient();
+  // Un vendedor no puede pasarle su prospecto a otro asesor; eso lo decide Gama.
+  if (asesorDeLaSesion(request) !== null) delete payload.asesor;
 
   const updateData: Record<string, unknown> = {};
   if (payload.fecha !== undefined) updateData.fecha = String(payload.fecha);
@@ -65,6 +70,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
 
 export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
+  const ajeno = await exigirProspectoPropio(request, Number(id));
+  if (ajeno) return ajeno;
   const { error } = await adminClient().from("crm_prospectos").delete().eq("id", Number(id));
   if (error) return supabaseError(error);
   return NextResponse.json({ ok: true });

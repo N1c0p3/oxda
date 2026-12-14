@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { adminClient, numberValue, supabaseError } from "@/lib/supabase/api";
 import { loadSalesRows } from "@/lib/sales-history";
+import { esDelVendedor, vendedorDeLaSesion } from "@/lib/auth/alcance";
 
 type PedidoItem = {
   productoId: number;
@@ -30,12 +31,16 @@ export async function POST(request: NextRequest) {
   }
 
   const client = adminClient();
+  const vendedor = vendedorDeLaSesion(request);
   const [customerResult, productsResult] = await Promise.all([
-    client.from("clientes").select("id").eq("id", Number(payload.clienteId)).maybeSingle(),
+    client.from("clientes").select("id, vendedor").eq("id", Number(payload.clienteId)).maybeSingle(),
     client.from("productos").select("id").in("id", items.map((item) => Number(item.productoId))).eq("en_catalogo_precios", true),
   ]);
   if (customerResult.error) return supabaseError(customerResult.error);
-  if (!customerResult.data) return NextResponse.json({ error: "Cliente no encontrado" }, { status: 404 });
+  // Un vendedor solo levanta pedidos de sus clientes.
+  if (!customerResult.data || (vendedor !== null && !esDelVendedor(vendedor, customerResult.data.vendedor))) {
+    return NextResponse.json({ error: "Cliente no encontrado" }, { status: 404 });
+  }
   if (productsResult.error) return supabaseError(productsResult.error);
   if ((productsResult.data ?? []).length !== new Set(items.map((item) => Number(item.productoId))).size) {
     return NextResponse.json({ error: "Uno o más productos no pertenecen al catálogo vigente" }, { status: 400 });
@@ -82,8 +87,9 @@ export async function POST(request: NextRequest) {
   }, { status: 201 });
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const client = adminClient();
+  const vendedor = vendedorDeLaSesion(request);
   const [ordersResult, customersResult, productsResult, salesRows] = await Promise.all([
     client
       .from("ventas_pedidos")
@@ -107,11 +113,18 @@ export async function GET() {
   if (customersResult.error) return supabaseError(customersResult.error);
   if (productsResult.error) return supabaseError(productsResult.error);
 
+  // Un vendedor ve solo sus clientes, los pedidos de ellos y sus precios anteriores.
+  const propio = (valor: string | null | undefined) => vendedor === null || esDelVendedor(vendedor, valor);
+  const customers = (customersResult.data ?? []).filter((customer) => propio(customer.vendedor));
+  const orders = (ordersResult.data ?? []).filter((pedido) => propio(pedido.clientes?.vendedor));
+  const customerCodes = new Set(customers.map((customer) => customer.codigo_externo));
+
   const catalogCodes = new Set((productsResult.data ?? []).map((product) => product.sku));
   const historyMap = new Map<string, PriceHistory>();
   const recentRows = [...salesRows].sort((a, b) => b.date.localeCompare(a.date));
   for (const row of recentRows) {
     if (!catalogCodes.has(row.productCode) || !row.customerCode || row.unitPrice <= 0) continue;
+    if (vendedor !== null && !customerCodes.has(row.customerCode)) continue;
     const key = `${row.customerCode}\u0000${row.productCode}`;
     const entry = historyMap.get(key) ?? { customerCode: row.customerCode, productCode: row.productCode, prices: [] };
     const roundedPrice = Math.round(row.unitPrice * 100) / 100;
@@ -122,7 +135,7 @@ export async function GET() {
     historyMap.set(key, entry);
   }
 
-  const items = (ordersResult.data ?? []).map((pedido) => ({
+  const items = orders.map((pedido) => ({
     id: pedido.id,
     clienteId: pedido.cliente_id,
     cliente: pedido.clientes?.nombre_comercial ?? String(pedido.cliente_id),
@@ -155,7 +168,7 @@ export async function GET() {
     items,
     total: items.length,
     catalogs: {
-      customers: (customersResult.data ?? []).map((customer) => ({
+      customers: customers.map((customer) => ({
         id: customer.id,
         code: customer.codigo_externo,
         name: customer.nombre_comercial,
