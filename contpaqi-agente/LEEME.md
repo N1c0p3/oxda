@@ -28,6 +28,19 @@ el equipo esté encendido. Si se apaga, se pone al día cuando vuelve a encender
 Configuración, estado y registros: `C:\ProgramData\OXDA\Contpaqi\`. La contraseña y el
 token se guardan cifrados con DPAPI del equipo.
 
+## Cómo viajan y se guardan los datos
+
+Se copia todo, sin omitir columnas ni valores. Las filas se agrupan en bloques por rango de
+llave, en JSON por columnas comprimido con Brotli (`Bloques.cs`), y OXDA los guarda así en
+`contpaqi_bloques`. Solo se reenvía el bloque que cambió. En una base real de Comercial,
+557,750 filas ocuparon 17 MB en Postgres en lugar de 346 MB de JSON.
+
+Para leer una tabla desde OXDA usa `leerTabla(base, tabla, columnas)` de
+`lib/contpaqi/store.ts`; con SQL directo en Supabase los bloques no se pueden consultar.
+
+La versión 2.0.0 requiere la migración `024_contpaqi_bloques.sql` y OXDA actualizado antes
+de instalarla. Las versiones 1.x no son compatibles.
+
 Si dan de alta una empresa nueva en CONTPAQi, vuelve a ejecutar el instalador para darle
 permiso de lectura; el panel de OXDA avisa cuando hay bases sin permiso.
 

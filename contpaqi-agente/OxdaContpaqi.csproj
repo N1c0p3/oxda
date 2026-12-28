@@ -6,7 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>OxdaContpaqi</AssemblyName>
     <RootNamespace>OxdaContpaqi</RootNamespace>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Microsoft.Data.SqlClient no abre conexiones en modo invariable: debe quedar en false. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
   </PropertyGroup>

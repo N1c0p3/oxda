@@ -4,7 +4,7 @@ namespace OxdaContpaqi;
 
 public static class Programa
 {
-    public const string Version = "1.0.0";
+    public const string Version = "2.0.0";
 
     public static int Main(string[] args)
     {

@@ -26,7 +26,7 @@ type Tabla = {
   error: string | null;
 };
 
-type Muestra = { base: string; tabla: string; filas: Array<{ llave: string; datos: Record<string, unknown> }> };
+type Muestra = { base: string; tabla: string; filas: Array<Record<string, unknown>> };
 
 const PRODUCTOS: Record<string, string> = {
   comercial: "Comercial",
@@ -199,7 +199,7 @@ export default function ContpaqiPage() {
           </h2>
           {muestra.filas.length === 0 ? <p className="page-subtitle">Todavía no hay filas copiadas de esta tabla.</p> : (
             <pre style={{ maxHeight: 420, overflow: "auto", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-              {JSON.stringify(muestra.filas.map((fila) => fila.datos), null, 2)}
+              {JSON.stringify(muestra.filas, null, 2)}
             </pre>
           )}
         </div>

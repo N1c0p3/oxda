@@ -1,24 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
-  borrarFilas,
+  borrarBloques,
   cerrarTabla,
   espacioUsadoMb,
   sumarEspacioEstimado,
-  guardarFilas,
+  guardarBloques,
   LIMITE_MB,
   registrarInventario,
   registrarLatido,
   registrarResumen,
   tablasPedidas,
   tablaVigente,
+  type BloqueRecibido,
 } from "@/lib/contpaqi/store";
 import { secretosIguales } from "@/lib/telegram/admin";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-const MAX_FILAS = 2_000;
+const MAX_BLOQUES = 200;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 type Peticion = {
   accion?: string;
@@ -26,7 +28,7 @@ type Peticion = {
   tabla?: unknown;
   generacion?: unknown;
   filas?: unknown;
-  llaves?: unknown;
+  bloques?: unknown;
   tablas?: unknown;
   error?: unknown;
   [campo: string]: unknown;
@@ -34,6 +36,12 @@ type Peticion = {
 
 function texto(valor: unknown) {
   return typeof valor === "string" && valor.length > 0 && valor.length <= 300 ? valor : null;
+}
+
+function esBloque(valor: unknown): valor is BloqueRecibido {
+  if (typeof valor !== "object" || valor === null) return false;
+  const { id, filas, datos } = valor as Record<string, unknown>;
+  return texto(id) !== null && Number.isInteger(filas) && (filas as number) > 0 && typeof datos === "string" && BASE64.test(datos);
 }
 
 /** Recibe lo que envía el programa puente instalado junto a CONTPAQi. */
@@ -92,30 +100,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (peticion.accion === "filas" || peticion.accion === "borrar") {
+    if (peticion.accion === "filas") {
+      return NextResponse.json({ error: "Esta versión del programa puente ya no es compatible. Instala OxdaContpaqi.exe 2.0.0 o posterior." }, { status: 400 });
+    }
+
+    if (peticion.accion === "bloques" || peticion.accion === "borrar") {
+      const bloques = peticion.bloques;
+      if (!Array.isArray(bloques) || bloques.length > MAX_BLOQUES) return NextResponse.json({ error: "Bloques no válidos" }, { status: 400 });
       // Si Dirección la apagó o pidió reenviarla, el programa puente debe soltarla.
       if (!(await tablaVigente(base, tabla, Number(peticion.generacion)))) {
         return NextResponse.json({ error: "La tabla cambió en OXDA" }, { status: 409 });
       }
-      if (peticion.accion === "filas") {
-        const filas = peticion.filas;
-        const validas = Array.isArray(filas) && filas.length <= MAX_FILAS && filas.every((fila) =>
-          typeof fila === "object" && fila !== null && texto((fila as { llave?: unknown }).llave) !== null
-          && typeof (fila as { datos?: unknown }).datos === "object");
-        if (!validas) return NextResponse.json({ error: "Filas no válidas" }, { status: 400 });
+      if (peticion.accion === "bloques") {
+        if (!bloques.every(esBloque)) return NextResponse.json({ error: "Bloques no válidos" }, { status: 400 });
         const usado = await espacioUsadoMb();
         if (usado >= LIMITE_MB) {
           return NextResponse.json({ error: `Se alcanzó el límite de espacio para CONTPAQi (${usado} de ${LIMITE_MB} MB)` }, { status: 413 });
         }
-        const guardadas = await guardarFilas(base, tabla, filas as Array<{ llave: string; datos: unknown }>);
+        const guardados = await guardarBloques(base, tabla, bloques);
         sumarEspacioEstimado(Number(request.headers.get("content-length")) || 0);
-        return NextResponse.json({ guardadas });
+        return NextResponse.json({ guardados });
       }
-      const llaves = peticion.llaves;
-      if (!Array.isArray(llaves) || llaves.length > MAX_FILAS || !llaves.every((llave) => texto(llave) !== null)) {
-        return NextResponse.json({ error: "Llaves no válidas" }, { status: 400 });
-      }
-      return NextResponse.json({ borradas: await borrarFilas(base, tabla, llaves as string[]) });
+      if (!bloques.every((id) => texto(id) !== null)) return NextResponse.json({ error: "Bloques no válidos" }, { status: 400 });
+      return NextResponse.json({ borrados: await borrarBloques(base, tabla, bloques as string[]) });
     }
 
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });

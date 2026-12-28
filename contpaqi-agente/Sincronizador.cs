@@ -8,9 +8,10 @@ namespace OxdaContpaqi;
 
 public sealed class Sincronizador(IFuente fuente, Oxda oxda)
 {
-    private const int MaxBytesPorLote = 1_500_000;
-    private const int MaxFilasPorLote = 1_000;
-    private const int LotesEntreGuardados = 10;
+    // Vercel acepta hasta 4.5 MB por petición; el contenido viaja en base64.
+    private const int MaxCaracteresPorLote = 3_000_000;
+    private const int MaxCaracteresPorBloque = 4_200_000;
+    private const int MaxBloquesPorLote = 200;
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -92,45 +93,53 @@ public sealed class Sincronizador(IFuente fuente, Oxda oxda)
     private ResultadoTabla? SincronizarTabla(Tabla tabla, int generacion)
     {
         var estado = Estado.Cargar(tabla, generacion);
-        var vistas = new HashSet<string>(StringComparer.Ordinal);
-        var lote = new List<Fila>();
-        var bytesLote = 0;
-        int enviadas = 0, lotes = 0, filas = 0;
+        var vistos = new HashSet<string>(StringComparer.Ordinal);
+        var lote = new List<(Bloque Bloque, string Datos)>();
+        int caracteresLote = 0, enviados = 0, filas = 0;
 
         void Enviar()
         {
             if (lote.Count == 0) return;
-            oxda.Enviar(PaqueteFilas(tabla, generacion, lote));
-            foreach (var fila in lote) estado.Hashes[fila.Llave] = fila.Hash;
-            enviadas += lote.Count;
+            oxda.Enviar(JsonSerializer.Serialize(new
+            {
+                accion = "bloques",
+                @base = tabla.Base,
+                tabla = tabla.Clave,
+                generacion,
+                bloques = lote.Select(item => new { id = item.Bloque.Id, filas = item.Bloque.Filas, datos = item.Datos }),
+            }, Json));
+            foreach (var (bloque, _) in lote) estado.Hashes[bloque.Id] = bloque.Hash;
+            enviados += lote.Count;
             lote.Clear();
-            bytesLote = 0;
-            if (++lotes % LotesEntreGuardados == 0) estado.Guardar();
+            caracteresLote = 0;
+            estado.Guardar();
         }
 
         try
         {
-            foreach (var fila in fuente.LeerFilas(tabla))
+            foreach (var bloque in Bloques.Agrupar(tabla, fuente.LeerFilas(tabla)))
             {
-                if (!vistas.Add(fila.Llave)) continue;
-                filas++;
-                if (estado.Hashes.TryGetValue(fila.Llave, out var hash) && hash == fila.Hash) continue;
-                lote.Add(fila);
-                bytesLote += fila.Json.Length + fila.Llave.Length + 32;
-                if (bytesLote >= MaxBytesPorLote || lote.Count >= MaxFilasPorLote) Enviar();
+                vistos.Add(bloque.Id);
+                filas += bloque.Filas;
+                if (estado.Hashes.TryGetValue(bloque.Id, out var hash) && hash == bloque.Hash) continue;
+                var datos = Convert.ToBase64String(bloque.Comprimir());
+                if (datos.Length > MaxCaracteresPorBloque) throw new InvalidOperationException("Una fila es demasiado grande para enviarla a OXDA.");
+                if (caracteresLote + datos.Length > MaxCaracteresPorLote || lote.Count >= MaxBloquesPorLote) Enviar();
+                lote.Add((bloque, datos));
+                caracteresLote += datos.Length;
             }
             Enviar();
 
-            var borradas = estado.Hashes.Keys.Where(llave => !vistas.Contains(llave)).ToList();
-            foreach (var grupo in borradas.Chunk(MaxFilasPorLote))
+            var borrados = estado.Hashes.Keys.Where(id => !vistos.Contains(id)).ToList();
+            foreach (var grupo in borrados.Chunk(MaxBloquesPorLote))
             {
-                oxda.Enviar(JsonSerializer.Serialize(new { accion = "borrar", @base = tabla.Base, tabla = tabla.Clave, generacion, llaves = grupo }, Json));
-                foreach (var llave in grupo) estado.Hashes.Remove(llave);
+                oxda.Enviar(JsonSerializer.Serialize(new { accion = "borrar", @base = tabla.Base, tabla = tabla.Clave, generacion, bloques = grupo }, Json));
+                foreach (var id in grupo) estado.Hashes.Remove(id);
             }
 
             estado.Guardar();
-            if (enviadas > 0 || borradas.Count > 0) Registro.Info($"{tabla.Base}.{tabla.Clave}: {enviadas} nuevas o cambiadas, {borradas.Count} borradas.");
-            return new ResultadoTabla(tabla.Base, tabla.Clave, filas, enviadas > 0 || borradas.Count > 0, null);
+            if (enviados > 0 || borrados.Count > 0) Registro.Info($"{tabla.Base}.{tabla.Clave}: {filas} filas, {enviados} bloques enviados, {borrados.Count} borrados.");
+            return new ResultadoTabla(tabla.Base, tabla.Clave, filas, enviados > 0 || borrados.Count > 0, null);
         }
         catch (OxdaError fallo) when (fallo.Estatus == 409)
         {
@@ -150,31 +159,6 @@ public sealed class Sincronizador(IFuente fuente, Oxda oxda)
             Registro.Error($"{tabla.Base}.{tabla.Clave}", fallo);
             return new ResultadoTabla(tabla.Base, tabla.Clave, filas, false, fallo.Message);
         }
-    }
-
-    private static string PaqueteFilas(Tabla tabla, int generacion, List<Fila> lote)
-    {
-        using var memoria = new MemoryStream();
-        using (var escritor = new Utf8JsonWriter(memoria))
-        {
-            escritor.WriteStartObject();
-            escritor.WriteString("accion", "filas");
-            escritor.WriteString("base", tabla.Base);
-            escritor.WriteString("tabla", tabla.Clave);
-            escritor.WriteNumber("generacion", generacion);
-            escritor.WriteStartArray("filas");
-            foreach (var fila in lote)
-            {
-                escritor.WriteStartObject();
-                escritor.WriteString("llave", fila.Llave);
-                escritor.WritePropertyName("datos");
-                escritor.WriteRawValue(fila.Json, skipInputValidation: true);
-                escritor.WriteEndObject();
-            }
-            escritor.WriteEndArray();
-            escritor.WriteEndObject();
-        }
-        return Encoding.UTF8.GetString(memoria.ToArray());
     }
 }
 
@@ -213,7 +197,7 @@ public static class Inventario
     }
 }
 
-/// <summary>Lo último que OXDA recibió de cada tabla, para mandar solo lo que cambió.</summary>
+/// <summary>Los bloques que OXDA ya tiene de cada tabla, para mandar solo los que cambiaron.</summary>
 public sealed class Estado
 {
     public Dictionary<string, string> Hashes { get; } = new(StringComparer.Ordinal);
@@ -230,12 +214,12 @@ public sealed class Estado
 
         var lineas = File.ReadAllLines(estado.archivo);
         // Otra generación significa que OXDA vació la tabla: hay que reenviarla completa.
-        if (lineas.Length == 0 || lineas[0] != $"gen\t{generacion}") return estado;
+        if (lineas.Length == 0 || lineas[0] != $"bloques\t{generacion}") return estado;
         foreach (var linea in lineas.Skip(1))
         {
             var separador = linea.IndexOf('\t');
             if (separador <= 0) continue;
-            estado.Hashes[Encoding.UTF8.GetString(Convert.FromBase64String(linea[(separador + 1)..]))] = linea[..separador];
+            estado.Hashes[linea[(separador + 1)..]] = linea[..separador];
         }
         return estado;
     }
@@ -245,8 +229,8 @@ public sealed class Estado
         var temporal = archivo + ".tmp";
         using (var escritor = new StreamWriter(temporal, false, new UTF8Encoding(false)))
         {
-            escritor.WriteLine($"gen\t{generacion}");
-            foreach (var (llave, hash) in Hashes) escritor.WriteLine($"{hash}\t{Convert.ToBase64String(Encoding.UTF8.GetBytes(llave))}");
+            escritor.WriteLine($"bloques\t{generacion}");
+            foreach (var (id, hash) in Hashes) escritor.WriteLine($"{hash}\t{id}");
         }
         File.Move(temporal, archivo, overwrite: true);
     }

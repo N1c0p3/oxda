@@ -1,3 +1,4 @@
+import { abrirBloque, bytesDePostgres, type FilaContpaqi } from "@/lib/contpaqi/bloques";
 import { adminClient } from "@/lib/supabase/api";
 
 export type TablaContpaqi = {
@@ -53,9 +54,9 @@ export async function espacioUsadoMb(fresco = false) {
   return mb;
 }
 
-/** En Postgres, JSONB más índices ocupa más o menos 1.5 veces el JSON recibido. */
+/** Los bloques llegan en base64 y se guardan en binario: ocupan más o menos 0.8 de lo recibido. */
 export function sumarEspacioEstimado(bytes: number) {
-  if (espacioCache) espacioCache.mb += (bytes * 1.5) / 1_048_576;
+  if (espacioCache) espacioCache.mb += (bytes * 0.8) / 1_048_576;
 }
 
 export async function tablasPedidas() {
@@ -84,13 +85,15 @@ export async function tablaVigente(base: string, tabla: string, generacion: numb
   return Boolean(fila?.sincronizar && fila.generacion === generacion);
 }
 
-export async function guardarFilas(base: string, tabla: string, filas: Array<{ llave: string; datos: unknown }>) {
-  const resultado = await adminClient().rpc("contpaqi_guardar_filas", { p_base: base, p_tabla: tabla, p_filas: filas });
+export type BloqueRecibido = { id: string; filas: number; datos: string };
+
+export async function guardarBloques(base: string, tabla: string, bloques: BloqueRecibido[]) {
+  const resultado = await adminClient().rpc("contpaqi_guardar_bloques", { p_base: base, p_tabla: tabla, p_bloques: bloques });
   return exigir(resultado) as number;
 }
 
-export async function borrarFilas(base: string, tabla: string, llaves: string[]) {
-  const resultado = await adminClient().rpc("contpaqi_borrar_filas", { p_base: base, p_tabla: tabla, p_llaves: llaves });
+export async function borrarBloques(base: string, tabla: string, bloques: string[]) {
+  const resultado = await adminClient().rpc("contpaqi_borrar_bloques", { p_base: base, p_tabla: tabla, p_bloques: bloques });
   return exigir(resultado) as number;
 }
 
@@ -123,15 +126,40 @@ export async function leerPanel() {
   };
 }
 
+const BLOQUES_POR_LECTURA = 20;
+
+/** Lee la copia de una tabla bloque por bloque, con todas las columnas o solo las pedidas. */
+export async function* leerTabla(base: string, tabla: string, columnas?: readonly string[]): AsyncGenerator<FilaContpaqi[]> {
+  let ultimo = "";
+  while (true) {
+    const resultado = await adminClient()
+      .from("contpaqi_bloques")
+      .select("bloque, datos")
+      .eq("base", base)
+      .eq("tabla", tabla)
+      .gt("bloque", ultimo)
+      .order("bloque")
+      .limit(BLOQUES_POR_LECTURA);
+    const bloques = exigir(resultado) as Array<{ bloque: string; datos: string }>;
+    for (const bloque of bloques) yield abrirBloque(bytesDePostgres(bloque.datos), columnas);
+    if (bloques.length < BLOQUES_POR_LECTURA) return;
+    ultimo = bloques[bloques.length - 1].bloque;
+  }
+}
+
+/** Primeras filas de una tabla para el panel, sin los campos vacíos. */
 export async function muestra(base: string, tabla: string) {
   const resultado = await adminClient()
-    .from("contpaqi_filas")
-    .select("llave, datos")
+    .from("contpaqi_bloques")
+    .select("datos")
     .eq("base", base)
     .eq("tabla", tabla)
-    .order("llave")
-    .limit(20);
-  return exigir(resultado) as Array<{ llave: string; datos: Record<string, unknown> }>;
+    .order("bloque")
+    .limit(1);
+  const [bloque] = exigir(resultado) as Array<{ datos: string }>;
+  if (!bloque) return [];
+  return abrirBloque(bytesDePostgres(bloque.datos)).slice(0, 20).map((fila) =>
+    Object.fromEntries(Object.entries(fila).filter(([, valor]) => valor !== null && valor !== "")));
 }
 
 /** Activa o apaga tablas. Apagar o reenviar vacía la copia; con una generación nueva, el programa puente la manda completa. */
@@ -144,7 +172,7 @@ export async function cambiarTablas(base: string, tabla: string | null, cambio: 
   for (const fila of afectadas) {
     const vaciar = cambio.sincronizar === false || cambio.reenviar === true;
     if (vaciar) {
-      exigir(await cliente.from("contpaqi_filas").delete().eq("base", base).eq("tabla", fila.tabla));
+      exigir(await cliente.from("contpaqi_bloques").delete().eq("base", base).eq("tabla", fila.tabla));
     }
     exigir(
       await cliente

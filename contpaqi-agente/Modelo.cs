@@ -29,8 +29,6 @@ public sealed class BaseDatos
     public List<Tabla> Tablas { get; init; } = [];
 }
 
-public sealed record Fila(string Llave, string Hash, string Json);
-
 public sealed record TablaPorSincronizar(
     [property: JsonPropertyName("base")] string Base,
     [property: JsonPropertyName("tabla")] string Tabla,
@@ -38,11 +36,8 @@ public sealed record TablaPorSincronizar(
 
 public static class Productos
 {
-    // Tipos de columna que no se envían: binarios, versiones de fila y tipos espaciales.
-    public static readonly HashSet<string> TiposOmitidos = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "image", "varbinary", "binary", "timestamp", "rowversion", "geography", "geometry", "hierarchyid", "sql_variant",
-    };
+    // Tipos propios de SQL Server que .NET no sabe leer sin otra librería: se copian en su forma binaria.
+    public static readonly HashSet<string> TiposEspeciales = new(StringComparer.OrdinalIgnoreCase) { "geography", "geometry", "hierarchyid" };
 
     private static readonly HashSet<string> BasesGenerales = new(StringComparer.OrdinalIgnoreCase)
     {

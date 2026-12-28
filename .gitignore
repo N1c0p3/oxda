@@ -143,3 +143,10 @@ vite.config.ts.timestamp-*
 .vite/
 
 .DS_Store
+
+# Copias de bases de datos de CONTPAQi (datos reales de la empresa)
+*.mdf
+*.ldf
+*.ndf
+*.bak
+/COM_BDD.pdf

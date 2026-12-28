@@ -15,8 +15,8 @@ contraseñas nuevas se guardan en `.env.accesos`, que Git ignora.
 
 `contpaqi-agente/` es un programa para Windows que se instala en el equipo de CONTPAQi,
 lee SQL Server con un usuario de solo lectura y envía los cambios a
-`/api/contpaqi/agente` cada 15 minutos. Requiere la migración
-`database/migrations/022_contpaqi.sql` y `CONTPAQI_SYNC_TOKEN` en Vercel. Dirección
+`/api/contpaqi/agente` cada 15 minutos. Requiere las migraciones `022_contpaqi.sql`,
+`023_contpaqi_ahorro.sql` y `024_contpaqi_bloques.sql` y `CONTPAQI_SYNC_TOKEN` en Vercel. Dirección
 decide qué tablas copiar en `/contpaqi`. Instalación en
 [contpaqi-agente/LEEME.md](contpaqi-agente/LEEME.md).
 

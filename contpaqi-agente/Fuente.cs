@@ -1,10 +1,6 @@
-using System.Buffers;
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 
@@ -14,86 +10,8 @@ public interface IFuente
 {
     List<BaseDatos> Inventario(out List<string> sinAcceso);
     bool EsAdministrador();
-    IEnumerable<Fila> LeerFilas(Tabla tabla);
-}
-
-/// <summary>Convierte filas a JSON estable: mismo contenido, mismo texto y mismo hash.</summary>
-public static class Serializador
-{
-    public const int MaxCaracteresPorValor = 20_000;
-
-    private static readonly JsonWriterOptions Opciones = new()
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
-    public static Fila Serializar(IDataRecord registro, IReadOnlyList<string> nombres, IReadOnlyList<int> posicionesLlave)
-    {
-        // Cada columna se lee una sola vez, en orden.
-        var valores = new object?[nombres.Count];
-        for (var i = 0; i < nombres.Count; i++) valores[i] = registro.IsDBNull(i) ? null : registro.GetValue(i);
-
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var escritor = new Utf8JsonWriter(buffer, Opciones))
-        {
-            escritor.WriteStartObject();
-            for (var i = 0; i < nombres.Count; i++)
-            {
-                if (valores[i] is { } valor) EscribirValor(escritor, nombres[i], valor);
-            }
-            escritor.WriteEndObject();
-        }
-        var bytes = buffer.WrittenSpan;
-        var hash = Convert.ToHexString(SHA1.HashData(bytes));
-        var json = Encoding.UTF8.GetString(bytes);
-
-        // Sin llave primaria, la fila completa es su propia identidad.
-        var llave = posicionesLlave.Count == 0
-            ? hash
-            : string.Join("|", posicionesLlave.Select(posicion => Texto(valores[posicion])));
-        return new Fila(llave, hash, json);
-    }
-
-    private static void EscribirValor(Utf8JsonWriter escritor, string nombre, object valor)
-    {
-        switch (valor)
-        {
-            case string texto:
-                texto = texto.TrimEnd();
-                if (texto.Length == 0 || texto.Length > MaxCaracteresPorValor) return;
-                escritor.WriteString(nombre, texto);
-                return;
-            case bool logico:
-                escritor.WriteBoolean(nombre, logico);
-                return;
-            case byte or short or int or long:
-                escritor.WriteNumber(nombre, Convert.ToInt64(valor, CultureInfo.InvariantCulture));
-                return;
-            case decimal numero:
-                escritor.WriteNumber(nombre, numero);
-                return;
-            case double doble:
-                if (double.IsFinite(doble)) escritor.WriteNumber(nombre, doble);
-                return;
-            case float simple:
-                if (float.IsFinite(simple)) escritor.WriteNumber(nombre, simple);
-                return;
-            case byte[]:
-                return;
-            default:
-                escritor.WriteString(nombre, Texto(valor));
-                return;
-        }
-    }
-
-    public static string Texto(object? valor) => valor switch
-    {
-        null => "",
-        DateTime fecha => fecha.ToString("yyyy-MM-dd'T'HH:mm:ss.FFF", CultureInfo.InvariantCulture),
-        DateTimeOffset fecha => fecha.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFzzz", CultureInfo.InvariantCulture),
-        IFormattable formateable => formateable.ToString(null, CultureInfo.InvariantCulture),
-        _ => valor.ToString()?.TrimEnd() ?? "",
-    };
+    /// <summary>Valores de cada fila en el orden de tabla.Columnas; los nulos llegan como null.</summary>
+    IEnumerable<object?[]> LeerFilas(Tabla tabla);
 }
 
 public sealed class SqlFuente(string cadenaConexion) : IFuente
@@ -116,7 +34,7 @@ public sealed class SqlFuente(string cadenaConexion) : IFuente
         """;
 
     private const string ConsultaColumnas = """
-        SELECT s.name, t.name, c.name, TYPE_NAME(c.system_type_id)
+        SELECT s.name, t.name, c.name, ISNULL(TYPE_NAME(c.system_type_id), TYPE_NAME(c.user_type_id))
         FROM sys.columns c
         JOIN sys.tables t ON t.object_id = c.object_id
         JOIN sys.schemas s ON s.schema_id = t.schema_id
@@ -235,22 +153,41 @@ public sealed class SqlFuente(string cadenaConexion) : IFuente
         return resultado;
     }
 
-    public IEnumerable<Fila> LeerFilas(Tabla tabla)
+    public IEnumerable<object?[]> LeerFilas(Tabla tabla)
     {
-        var columnas = tabla.Columnas.Where(columna => !Productos.TiposOmitidos.Contains(columna.Tipo)).Select(columna => columna.Nombre).ToList();
-        if (columnas.Count == 0) yield break;
-        var posicionesLlave = tabla.Llave.Select(llave => columnas.IndexOf(llave)).ToList();
-        if (posicionesLlave.Any(posicion => posicion < 0)) posicionesLlave = [];
+        if (tabla.Columnas.Count == 0) yield break;
+        var columnas = tabla.Columnas.Select(columna => Productos.TiposEspeciales.Contains(columna.Tipo)
+            ? $"CONVERT(varbinary(max), {Citar(columna.Nombre)})"
+            : Citar(columna.Nombre));
+        var orden = tabla.Llave.Count == 0 ? "" : $" ORDER BY {string.Join(", ", tabla.Llave.Select(Citar))}";
 
         // READ UNCOMMITTED: la lectura nunca bloquea a quien está capturando en CONTPAQi.
         // Si toma un dato a medio guardar, la siguiente sincronización lo corrige.
-        var consulta = $"SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED; SELECT {string.Join(", ", columnas.Select(Citar))} FROM {Citar(tabla.Esquema)}.{Citar(tabla.Nombre)}";
+        var consulta = $"SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED; SELECT {string.Join(", ", columnas)} FROM {Citar(tabla.Esquema)}.{Citar(tabla.Nombre)}{orden}";
         using var conexion = Abrir(tabla.Base);
         using var comando = new SqlCommand(consulta, conexion) { CommandTimeout = 900 };
         using var lector = comando.ExecuteReader();
-        while (lector.Read())
+        while (lector.Read()) yield return Valores(lector);
+    }
+
+    internal static object?[] Valores(IDataRecord registro)
+    {
+        var valores = new object?[registro.FieldCount];
+        for (var i = 0; i < valores.Length; i++) valores[i] = registro.IsDBNull(i) ? null : Valor(registro, i);
+        return valores;
+    }
+
+    // SQL Server admite 38 dígitos y .NET solo 28: los decimales que no caben se leen como texto exacto.
+    private static object Valor(IDataRecord registro, int posicion)
+    {
+        if (registro is not SqlDataReader lector || lector.GetFieldType(posicion) != typeof(decimal)) return registro.GetValue(posicion);
+        try
         {
-            yield return Serializador.Serializar(lector, columnas, posicionesLlave);
+            return lector.GetDecimal(posicion);
+        }
+        catch (OverflowException)
+        {
+            return lector.GetSqlDecimal(posicion).ToString();
         }
     }
 
@@ -300,10 +237,10 @@ public sealed class SimulacionFuente(string archivo) : IFuente
         }).ToList();
     }
 
-    public IEnumerable<Fila> LeerFilas(Tabla tabla)
+    public IEnumerable<object?[]> LeerFilas(Tabla tabla)
     {
         var simulada = Cargar().Single(item => item.Base == tabla.Base && item.Tabla == tabla.Clave);
-        var columnas = simulada.Columnas.Where(columna => !Productos.TiposOmitidos.Contains(columna.Tipo)).ToList();
+        var columnas = simulada.Columnas;
         var datos = new DataTable();
         foreach (var columna in columnas)
         {
@@ -335,9 +272,7 @@ public sealed class SimulacionFuente(string archivo) : IFuente
             }
             datos.Rows.Add(registro);
         }
-        var nombres = columnas.Select(columna => columna.Nombre).ToList();
-        var posiciones = simulada.Llave.Select(llave => nombres.IndexOf(llave)).ToList();
         using DbDataReader lector = datos.CreateDataReader();
-        while (lector.Read()) yield return Serializador.Serializar(lector, nombres, posiciones);
+        while (lector.Read()) yield return SqlFuente.Valores(lector);
     }
 }
