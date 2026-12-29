@@ -35,32 +35,19 @@ public static class Instalador
         var instancias = InstanciasSql();
         var sugerida = instancias.FirstOrDefault(nombre => nombre.Contains("COMPAC", StringComparison.OrdinalIgnoreCase)) ?? instancias.FirstOrDefault();
         if (instancias.Count > 0) Console.WriteLine($"Instancias de SQL Server en este equipo: {string.Join(", ", instancias)}");
-        var servidor = Preguntar("Servidor de SQL Server", sugerida);
+        else Console.WriteLine("No encontré SQL Server en este equipo. Este programa debe abrirse en la computadora\ndonde están guardados los datos de CONTPAQi (la principal, no una terminal).\n");
 
-        // 2. Credenciales de administrador: solo para crear el usuario de lectura, no se guardan.
-        Console.WriteLine("\nPara crear el usuario de solo lectura necesito entrar una vez como administrador.");
-        var sa = Preguntar("Usuario administrador de SQL Server (Enter para usar tu sesión de Windows)", "sa");
-        var saPassword = sa.Length > 0 ? LeerOculto($"Contraseña de {sa}: ") : "";
-        var admin = new SqlConnectionStringBuilder
+        // 2. Entrada de administrador: solo para crear el usuario de lectura, no se guarda.
+        var (servidor, conexionAdmin) = ConectarAdministrador(sugerida, Preguntar, LeerOculto);
+        if (conexionAdmin is null)
         {
-            DataSource = servidor,
-            ConnectTimeout = 20,
-            Encrypt = SqlConnectionEncryptOption.Optional,
-            TrustServerCertificate = true,
-            ApplicationName = "OXDA CONTPAQi (instalador)",
-        };
-        if (sa.Length > 0)
-        {
-            admin.UserID = sa;
-            admin.Password = saPassword;
-        }
-        else
-        {
-            admin.IntegratedSecurity = true;
+            Console.WriteLine("\nNo se instaló nada. Cuando tengas la contraseña, vuelve a abrir este programa.");
+            Pausa();
+            return 1;
         }
 
         var passwordLectura = PasswordSegura();
-        CrearUsuarioLectura(admin.ConnectionString, passwordLectura);
+        CrearUsuarioLectura(conexionAdmin, passwordLectura);
 
         var configuracion = new Configuracion { Servidor = servidor, Usuario = UsuarioLectura, Password = passwordLectura };
         var fuente = new SqlFuente(configuracion.CadenaConexion());
@@ -163,6 +150,100 @@ public static class Instalador
         }
         return instancias;
     }
+
+    /// <summary>
+    /// Entra primero con la sesión de Windows, que no pide contraseña. Si esa sesión no es
+    /// administradora de SQL Server, pide un usuario (normalmente sa) y deja reintentar.
+    /// </summary>
+    internal static (string Servidor, string? Conexion) ConectarAdministrador(string? sugerida, Func<string, string?, string> preguntar, Func<string, string> leerOculto)
+    {
+        while (true)
+        {
+            var servidor = preguntar("Servidor de SQL Server", sugerida);
+            if (servidor.Length == 0) continue;
+            Console.WriteLine("\nProbando con tu sesión de Windows, sin contraseña…");
+            var intento = ProbarAdministrador(CadenaAdmin(servidor, null, null));
+            if (intento == Acceso.Administrador)
+            {
+                Console.WriteLine("Listo: entré con tu sesión de Windows. No hace falta la contraseña de SQL Server.");
+                return (servidor, CadenaAdmin(servidor, null, null));
+            }
+            if (intento == Acceso.SinServidor)
+            {
+                Console.WriteLine($"No encontré SQL Server en {servidor}, o está apagado. Revisa el nombre e inténtalo otra vez.\n");
+                continue;
+            }
+
+            Console.WriteLine("Tu sesión de Windows no es administradora de SQL Server, así que hace falta su contraseña.");
+            Console.WriteLine("La tiene quien instaló CONTPAQi: tu distribuidor o la persona de sistemas.");
+            Console.WriteLine("Si no la tienes, escribe SALIR; no se cambia nada.\n");
+            while (true)
+            {
+                var usuario = preguntar("Usuario administrador de SQL Server", "sa");
+                if (usuario.Equals("salir", StringComparison.OrdinalIgnoreCase)) return (servidor, null);
+                var password = leerOculto($"Contraseña de {usuario} (no se ve al escribir): ");
+                if (password.Trim().Equals("salir", StringComparison.OrdinalIgnoreCase)) return (servidor, null);
+                var cadena = CadenaAdmin(servidor, usuario, password);
+                switch (ProbarAdministrador(cadena))
+                {
+                    case Acceso.Administrador:
+                        Console.WriteLine("Contraseña correcta.");
+                        return (servidor, cadena);
+                    case Acceso.SinPermiso:
+                        Console.WriteLine($"El usuario {usuario} entra, pero no es administrador. Prueba con otro o escribe SALIR.\n");
+                        break;
+                    case Acceso.Rechazado:
+                        Console.WriteLine("SQL Server no aceptó ese usuario o contraseña. Inténtalo otra vez o escribe SALIR.\n");
+                        break;
+                    default:
+                        Console.WriteLine("SQL Server dejó de responder. Inténtalo otra vez o escribe SALIR.\n");
+                        break;
+                }
+            }
+        }
+    }
+
+    internal enum Acceso { Administrador, SinPermiso, Rechazado, SinServidor }
+
+    private static string CadenaAdmin(string servidor, string? usuario, string? password)
+    {
+        var cadena = new SqlConnectionStringBuilder
+        {
+            DataSource = servidor,
+            ConnectTimeout = 20,
+            Encrypt = SqlConnectionEncryptOption.Optional,
+            TrustServerCertificate = true,
+            ApplicationName = "OXDA CONTPAQi (instalador)",
+        };
+        if (usuario is null) cadena.IntegratedSecurity = true;
+        else
+        {
+            cadena.UserID = usuario;
+            cadena.Password = password;
+        }
+        return cadena.ConnectionString;
+    }
+
+    private static Acceso ProbarAdministrador(string cadena)
+    {
+        try
+        {
+            return new SqlFuente(cadena).EsAdministrador() ? Acceso.Administrador : Acceso.SinPermiso;
+        }
+        catch (SqlException error)
+        {
+            // Clase 20 o mayor sin número de SQL Server: no hubo conexión con el servidor.
+            // 18456, 18452, 18470, 18486 a 18488: el servidor respondió y rechazó la entrada.
+            return error.Number is 18456 or 18452 or 18470 or (>= 18486 and <= 18488) or 4060 or 4062 or 4064 ? Acceso.Rechazado
+                : error.Class >= 20 && !EsAutenticacionWindows(error) ? Acceso.SinServidor
+                : Acceso.Rechazado;
+        }
+    }
+
+    // La sesión de Windows puede fallar antes de llegar a SQL Server (SSPI o Kerberos): no significa que falte el servidor.
+    private static bool EsAutenticacionWindows(SqlException error) =>
+        error.ToString().Contains("SSPI", StringComparison.OrdinalIgnoreCase) || error.ToString().Contains("Kerberos", StringComparison.OrdinalIgnoreCase)
+        || error.ToString().Contains("GSS", StringComparison.OrdinalIgnoreCase);
 
     private static void CrearUsuarioLectura(string conexionAdmin, string password)
     {

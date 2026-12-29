@@ -8,7 +8,8 @@ SQL Server con permiso `db_datareader` y no puede modificar nada en CONTPAQi.
 1. Copia `dist/OxdaContpaqi.exe` al equipo donde está SQL Server de CONTPAQi.
 2. Dale doble clic y acepta el permiso de administrador. Si Windows muestra "Windows
    protegió su PC", elige **Más información → Ejecutar de todas formas**.
-3. Confirma la instancia de SQL Server (normalmente `.\COMPAC`) y escribe la contraseña
+3. Confirma la instancia de SQL Server (normalmente `.\COMPAC`). El programa entra con tu
+   sesión de Windows; si esa sesión no es administradora de SQL Server, pide la contraseña
    de `sa`. Solo se usa en ese momento para crear el usuario `oxda_lectura`; no se guarda.
 4. Pega el token `CONTPAQI_SYNC_TOKEN`.
 5. Espera la primera sincronización y revisa el avance en OXDA → Administración → CONTPAQi.
